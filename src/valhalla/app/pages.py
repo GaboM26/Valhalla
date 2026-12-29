@@ -59,9 +59,12 @@ class UnlockPage(QWidget):
         self.submit.clicked.connect(self._submit)
         self.reset()
 
-    def reset(self):
+    def clear_passwords(self):
         self.password.clear()
         self.confirmation.clear()
+
+    def reset(self):
+        self.clear_passwords()
         self.message.clear()
         try:
             self._creating = self._store.load_header() is None

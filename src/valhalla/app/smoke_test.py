@@ -11,7 +11,10 @@ THROWAWAY_PASSWORD = "smoke test password"
 
 
 def run(app) -> int:
-    """Checks that a packaged build has every piece it needs. The exit code is the result."""
+    """Checks that a packaged build has every piece it needs. The exit code is the result.
+
+    Fails while another copy is running, because that copy owns the hotkey.
+    """
     with tempfile.TemporaryDirectory() as folder:
         store = VaultStore(Path(folder) / "vault.db")
         Vault.create(store, THROWAWAY_PASSWORD).save(Entry(EntryKind.API, "Test", {"api_key": "value"}))

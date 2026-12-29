@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,8 +15,8 @@ jobs:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.10"
       - if: runner.os == 'Linux'
@@ -27,18 +28,18 @@ jobs:
     needs: tests
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.10"
-      - run: pip install -r requirements.txt "pyinstaller>=6.11"
+      - run: pip install --require-hashes -r requirements-build.txt
       - run: pyinstaller --noconfirm valhalla.spec
       - name: Smoke test the packaged app
         run: |
           $app = Start-Process dist/Valhalla/Valhalla.exe -ArgumentList "--smoke-test" -PassThru
           if (-not $app.WaitForExit(60000)) { $app.Kill(); throw "The app did not exit" }
           if ($app.ExitCode -ne 0) { throw "Smoke test failed with exit code $($app.ExitCode)" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Valhalla-windows
           path: dist/Valhalla

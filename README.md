@@ -11,10 +11,12 @@ and API credentials in an encrypted file on your computer.
 
 ## Install
 Download `Valhalla-windows` from the latest [tests run](https://github.com/GaboM26/Valhalla/actions/workflows/tests.yml)
-on `main`, extract it and start `Valhalla.exe`. The app isn't signed, so Windows may ask you to confirm.
+on `main`, extract it and start `Valhalla.exe`. You need to be signed in to GitHub, and downloads expire;
+if there is none, start a new run or build it yourself (see Develop). The app isn't signed, so Windows may ask
+you to confirm.
 
 ## Use
-The first start asks you to choose a master password. **It can't be recovered if you forget it.**
+The first start asks you to choose a master password of at least 12 characters. **It can't be recovered if you forget it.**
 
 | Do this | To |
 |---|---|
@@ -23,13 +25,14 @@ The first start asks you to choose a master password. **It can't be recovered if
 | Copy buttons | Copy another field |
 | Esc | Hide |
 
-Valhalla stays in the tray. It locks after 5 idle minutes and when you lock Windows.
+Valhalla stays in the tray. It locks 5 minutes after you last used it and when you lock Windows.
 Copied values are cleared after 20 seconds and kept out of the Windows clipboard history.
 
 ## Back up
 Your entries are only in `%LOCALAPPDATA%\Valhalla\vault.db`. Use **More > Back up** and keep the copy
-somewhere else. To restore, quit Valhalla and put the copy at that path, or start
-`Valhalla.exe --vault <path>`. A backup opens with the master password it had when you made it.
+somewhere else. To restore, quit Valhalla and put a copy of the backup at that path. A backup opens with the
+master password it had when you made it. To look inside one first, start `Valhalla.exe --vault <path>`; changes you
+make there are saved to that file only.
 
 ## Security
 - Argon2id turns the master password into a key, which unlocks a random vault key.
@@ -46,7 +49,7 @@ python -m unittest discover tst
 ```
 Run these from the repository root. To package the app on Windows:
 ```sh
-pip install pyinstaller
+pip install --require-hashes -r requirements-build.txt
 pyinstaller valhalla.spec
 ```
 Python from the Microsoft Store redirects `%LOCALAPPDATA%`, so running from source there uses a different

@@ -1,5 +1,6 @@
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -12,7 +13,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QLineE
 
 from src.valhalla.app.dialogs import ChangeMasterPasswordDialog, EntryDialog
 from src.valhalla.app.single_instance import SingleInstance
-from src.valhalla.app.window import MainWindow
+from src.valhalla.app.window import AUTO_LOCK_SECONDS, MainWindow
 from src.valhalla.vault.entry import Entry, EntryKind
 from src.valhalla.vault.store import VaultStore, VaultStoreError
 from src.valhalla.vault.vault import Vault
@@ -221,24 +222,43 @@ class TestDialogs(WindowTestCase):
 
 class TestStayingInTheBackground(WindowTestCase):
 
-    def test_auto_lock_restarts_with_activity_and_stops_when_locked(self):
+    def test_locks_after_the_idle_time_and_not_before(self):
         window = self.open_window(MAIL)
-        window.auto_lock.setTimerType(Qt.TimerType.PreciseTimer)
-        window.auto_lock.start(60_000)
-        QTest.qWait(50)
-        idle = window.auto_lock.remainingTime()
-        QTest.keyClick(window.vault_page.search, Qt.Key.Key_A)
-        self.assertGreater(window.auto_lock.remainingTime(), idle)
-        window.lock()
-        self.assertFalse(window.auto_lock.isActive())
-
-    def test_locks_when_idle_even_with_a_dialog_open(self):
-        window = self.open_window(MAIL)
-        window.auto_lock.start(100)
-        window.vault_page.edit_button.click()
+        with self.at_seconds_from_now(AUTO_LOCK_SECONDS - 1):
+            window.lock_if_idle()
+            self.assertIsNotNone(window.vault_page)
+            QTest.keyClick(window.vault_page.search, Qt.Key.Key_A)
+        with self.at_seconds_from_now(AUTO_LOCK_SECONDS + 1):
+            window.lock_if_idle()
+            self.assertIsNotNone(window.vault_page)
+        with self.at_seconds_from_now(2 * AUTO_LOCK_SECONDS):
+            window.lock_if_idle()
         self.assertIsNone(window.vault_page)
-        self.assertEqual([widget for widget in QApplication.topLevelWidgets()
-                          if isinstance(widget, EntryDialog) and widget.isVisible()], [])
+
+    def test_a_key_press_after_the_idle_time_locks_instead_of_extending(self):
+        window = self.open_window(MAIL)
+        with self.at_seconds_from_now(AUTO_LOCK_SECONDS + 1):
+            QTest.keyClick(window.vault_page.search, Qt.Key.Key_A)
+        self.assertIsNone(window.vault_page)
+
+    def test_the_idle_check_locks_even_with_a_dialog_open(self):
+        window = self.open_window(MAIL)
+        window._idle_check.start(50)
+        with patch("src.valhalla.app.window.AUTO_LOCK_SECONDS", 0.1):
+            window.vault_page.edit_button.click()
+        self.assertIsNone(window.vault_page)
+
+    def test_hiding_clears_a_half_typed_master_password(self):
+        window = MainWindow(self.store)
+        window.show()
+        QTest.keyClicks(window.unlock_page.password, "half")
+        QTest.keyClick(window.unlock_page.password, Qt.Key.Key_Escape)
+        self.assertFalse(window.isVisible())
+        self.assertEqual(window.unlock_page.password.text(), "")
+
+    @staticmethod
+    def at_seconds_from_now(seconds):
+        return patch("src.valhalla.app.window.time.monotonic", return_value=time.monotonic() + seconds)
 
     def test_enter_hides_the_window_but_a_copy_button_does_not(self):
         window = self.open_window(MAIL)
@@ -260,17 +280,23 @@ class TestSingleInstance(WindowTestCase):
 
     def test_a_second_copy_wakes_the_first(self):
         first, second = SingleInstance(self.store.path), SingleInstance(self.store.path)
-        self.assertFalse(second.signal_running_copy())
-        self.assertTrue(first.listen())
+        self.assertTrue(first.claim())
+        self.assertFalse(second.claim())
         requests = QSignalSpy(first.show_requested)
         self.assertTrue(second.signal_running_copy())
         QTest.qWait(200)
         self.assertEqual(requests.count(), 1)
 
+    def test_the_same_file_is_recognized_through_another_path(self):
+        folder = self.store.path.parent
+        first = SingleInstance(self.store.path)
+        self.assertTrue(first.claim())
+        self.assertFalse(SingleInstance(folder / ".." / folder.name / self.store.path.name).claim())
+
     def test_other_vaults_are_independent(self):
         first = SingleInstance(self.store.path)
-        self.assertTrue(first.listen())
-        self.assertFalse(SingleInstance(self.store.path.with_name("other.db")).signal_running_copy())
+        self.assertTrue(first.claim())
+        self.assertTrue(SingleInstance(self.store.path.with_name("other.db")).claim())
 
 
 class TestClipboard(WindowTestCase):
