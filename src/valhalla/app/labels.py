@@ -1,6 +1,4 @@
-from src.valhalla.vault.entry import EntryKind
-
-KIND_LABELS = {EntryKind.LOGIN: "Login", EntryKind.API: "API credentials"}
+KIND_LABELS = {"login": "Login", "api": "API credentials"}
 FIELD_LABELS = {
     "username": "Username",
     "password": "Password",
