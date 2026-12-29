@@ -48,9 +48,9 @@ class KdfParams:
     memory_kib: int
 
     def is_acceptable(self) -> bool:
-        return (2 <= self.iterations <= 20
+        return (2 <= self.iterations <= 10
                 and 1 <= self.lanes <= 16
-                and 19 * 1024 <= self.memory_kib <= 1024 * 1024)
+                and 19 * 1024 <= self.memory_kib <= 256 * 1024)
 
 
 # RFC 9106, second recommended option.
@@ -82,8 +82,9 @@ class VaultKey:
             raise DamagedEntryError(entry_id) from error
 
     def wrap(self, master_password: str, kdf: KdfParams = DEFAULT_KDF_PARAMS) -> VaultHeader:
-        if len(master_password) < MIN_MASTER_PASSWORD_LENGTH:
+        if len(_normalize(master_password)) < MIN_MASTER_PASSWORD_LENGTH:
             raise WeakMasterPasswordError()
+        _require_acceptable(kdf)
         salt = os.urandom(SALT_BYTES)
         wrapped_key = _seal(_derive_key(master_password, salt, kdf), self._key,
                             _header_context(self._vault_id, FORMAT_VERSION, kdf, salt))
@@ -101,9 +102,8 @@ def generate_vault_key() -> VaultKey:
 def unlock(header: VaultHeader, master_password: str) -> VaultKey:
     if header.format_version != FORMAT_VERSION:
         raise UnsupportedVaultError(f"Vault format {header.format_version} is not supported.")
-    # The header is untrusted until the key unwraps, so a tampered one must not exhaust memory.
-    if not header.kdf.is_acceptable():
-        raise UnsupportedVaultError("The vault's key derivation settings are outside the safe range.")
+    # The header is untrusted until the key unwraps, so its cost must be bounded first.
+    _require_acceptable(header.kdf)
     context = _header_context(header.vault_id, header.format_version, header.kdf, header.salt)
     try:
         key = _open(_derive_key(master_password, header.salt, header.kdf), header.wrapped_key, context)
@@ -112,11 +112,19 @@ def unlock(header: VaultHeader, master_password: str) -> VaultKey:
     return VaultKey(header.vault_id, key)
 
 
+def _require_acceptable(kdf: KdfParams):
+    if not kdf.is_acceptable():
+        raise UnsupportedVaultError("The vault's key derivation settings are outside the safe range.")
+
+
+# The same accented character can be typed as different code points on different systems.
+def _normalize(master_password: str) -> str:
+    return unicodedata.normalize("NFC", master_password)
+
+
 def _derive_key(master_password: str, salt: bytes, kdf: KdfParams) -> bytes:
-    # The same accented character can be typed as different code points on different systems.
-    normalized = unicodedata.normalize("NFC", master_password).encode("utf-8")
     return Argon2id(salt=salt, length=KEY_BYTES, iterations=kdf.iterations,
-                    lanes=kdf.lanes, memory_cost=kdf.memory_kib).derive(normalized)
+                    lanes=kdf.lanes, memory_cost=kdf.memory_kib).derive(_normalize(master_password).encode("utf-8"))
 
 
 def _seal(key: bytes, plaintext: bytes, context: bytes) -> bytes:

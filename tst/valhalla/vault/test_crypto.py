@@ -88,6 +88,15 @@ class TestUnlock(unittest.TestCase):
     def test_rejects_short_master_passwords(self):
         with self.assertRaises(WeakMasterPasswordError):
             self.key.wrap("short", FAST_KDF)
+        with self.assertRaises(WeakMasterPasswordError):
+            self.key.wrap("n\u0303" * 6, FAST_KDF)
+
+    def test_default_settings_round_trip(self):
+        unlock(self.key.wrap(MASTER_PASSWORD), MASTER_PASSWORD)
+
+    def test_refuses_to_wrap_with_settings_unlock_would_reject(self):
+        with self.assertRaises(UnsupportedVaultError):
+            self.key.wrap(MASTER_PASSWORD, replace(FAST_KDF, iterations=1))
 
     def test_modified_headers_are_detected(self):
         for changes in (
