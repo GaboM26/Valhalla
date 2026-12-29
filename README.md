@@ -2,64 +2,60 @@
 
 *Valhalla* – In Norse mythology, Valhalla, the hall of the slain warriors, was, symbolically,
 unbreachable. An invincible fortress, protected by Odin himself, where only the worthy made it
-inside. Heimdall kept an eye on all, and all warriors within would wait until judgement day, 
+inside. Heimdall kept an eye on all, and all warriors within would wait until judgement day,
 or Ragnarok, when they would go defend the allfather. Essentially, valhalla would only
 be destroyed, and emptied, when Ragnarok came.
 
-This is the less poetic, more useful version. Valhalla is a Python project designed to 
-interact with a local MySQL database. It uses a master password, which is stored as a 
-hash, to encrypt and decrypt passwords from a given table. 
+This is the less poetic, more useful version: a small Windows pop-up that keeps your passwords
+and API credentials in an encrypted file on your computer.
 
-SHA-256 is utilized as the Hashing algorithm and 
-aes is utilized as the encryption standard of choice.
+## Install
+Download `Valhalla-windows` from the latest [tests run](https://github.com/GaboM26/Valhalla/actions/workflows/tests.yml)
+on `main`, extract it and start `Valhalla.exe`. You need to be signed in to GitHub, and downloads expire;
+if there is none, start a new run or build it yourself (see Develop). The app isn't signed, so Windows may ask
+you to confirm.
 
-## Features
-- Interacts with local MySQL database
-- Stores the master password as a hash (secure)
-- Encrypts and decrypts passwords from MySQL table
+## Use
+The first start asks you to choose a master password of at least 12 characters. **It can't be recovered if you forget it.**
 
-## Installation
-1. Clone the repository
-2. Install the required dependencies:
-    ```sh
-    pip install -r requirements.txt
-    ```
-3. Update secrets.yaml file with your own personal configuration
+| Do this | To |
+|---|---|
+| Ctrl+Alt+V | Show or hide Valhalla from anywhere |
+| Type, then Enter | Find an entry, copy its main secret and hide |
+| Copy buttons | Copy another field |
+| Esc | Hide |
 
-*Recommended:* run following command to make sure your secrets are protected
-    ```sh
-    git update-index --assume-unchanged src/valhalla/config/secrets.yaml
-    ```
-    to undo this action (for any reason)
-    ```sh
-    git update-index --no-assume-unchanged src/valhalla/config/secrets.yaml
-    ```
+Valhalla stays in the tray. It locks 5 minutes after you last used it and when you lock Windows.
+Copied values are cleared after 120 seconds and kept out of the Windows clipboard history.
 
-### Installing MySql
-I recommend following the instructions on the official MySQL website to install MySQL on your machine.
-[MySQL Installation Guide](https://dev.mysql.com/doc/mysql-installation-excerpt/8.0/en/)
+## Back up
+Your entries are only in `%LOCALAPPDATA%\Valhalla\vault.db`. Use **More > Back up** and keep the copy
+somewhere else. To restore, quit Valhalla and put a copy of the backup at that path. A backup opens with the
+master password it had when you made it. To look inside one first, start `Valhalla.exe --vault <path>`; changes you
+make there are saved to that file only.
 
-If you will be using wsl, here is a quick guide to use mysql in your windows machine from wsl: https://dev.to/qviper/connecting-mysql-server-in-windows-machine-from-wsl-4pf1
+## Security
+- Argon2id turns the master password into a key, which unlocks a random vault key.
+- Each entry is encrypted with ChaCha20-Poly1305, names and usernames included. Changes to stored data are detected.
+- Changing the master password creates a new vault key and encrypts every entry again.
+- Someone who can write to the file can delete entries or restore an older copy without being noticed.
+- Nothing protects an unlocked vault from malware running as you.
 
-To find the host, localhost may not suffice. Try running the below command to find the equivalent to localhost on wsl:
+## Develop
 ```sh
-ip route show | grep -i default | awk '{ print $3}'
+pip install -r requirements.txt
+python -m src.valhalla.app.main --vault dev.db
+python -m unittest discover tst
 ```
-
-## Usage
-1. Set up your MySQL database and configure the connection settings.
-2. Run the main script to start interacting with the database:
-    ```sh
-    python3 main.py
-    ```
-
-## Testing
-Run the unit tests to ensure everything is working correctly:
+Run these from the repository root. To package the app on Windows:
 ```sh
-python3 -m unittest discover tst
+pip install --require-hashes -r requirements-build.txt
+pyinstaller valhalla.spec
 ```
+Python from the Microsoft Store redirects `%LOCALAPPDATA%`, so running from source there uses a different
+default vault than the packaged app.
 
-## Additional Features/Comments
-- convert_to_unix.sh is a simple shell script that will
-    recursively turn all files into unix typing. If this is not desired, 
-    then simply change dos2unix into unix2dos and run script.
+`convert_to_unix.sh` turns all files into unix line endings.
+
+## Version 1
+The command-line version with MySQL ended at commit `b661a02`. Its entries aren't imported.

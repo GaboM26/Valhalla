@@ -3,12 +3,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  vault:
+  tests:
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest]
@@ -20,12 +21,11 @@ jobs:
           python-version: "3.10"
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libdbus-1-3 libfontconfig1
-      - run: pip install "cryptography>=44" "PySide6-Essentials>=6.8" "pydantic>=2.8"
-      - run: python -m unittest discover -s tst/valhalla/vault -t . -v
-      - run: python -m unittest discover -s tst/valhalla/app -t . -v
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover tst -v
 
   windows-app:
-    needs: vault
+    needs: tests
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
