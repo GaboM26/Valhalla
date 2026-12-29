@@ -3,14 +3,13 @@ from dataclasses import replace
 
 from src.valhalla.vault.crypto import (
     DamagedEntryError,
-    KdfParams,
     UnlockError,
     UnsupportedVaultError,
-    VaultHeader,
     WeakMasterPasswordError,
     generate_vault_key,
     unlock,
 )
+from src.valhalla.vault.models.header import KdfParams, VaultHeader
 
 FAST_KDF = KdfParams(iterations=2, lanes=1, memory_kib=19 * 1024)
 MASTER_PASSWORD = "correct horse battery"
