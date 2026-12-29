@@ -1,8 +1,9 @@
 from datetime import datetime, timezone
 from typing import List
 
-from src.valhalla.vault.crypto import DamagedEntryError, VaultHeader, VaultKey, generate_vault_key, unlock
-from src.valhalla.vault.entry import Entry
+from src.valhalla.vault.crypto import DamagedEntryError, VaultKey, generate_vault_key, unlock
+from src.valhalla.vault.models.entry import Entry
+from src.valhalla.vault.models.header import VaultHeader
 from src.valhalla.vault.store import SealedEntries, VaultStore
 
 
