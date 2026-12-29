@@ -57,7 +57,7 @@ class Entry(_Model):
     version: Literal[1] = 1
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     name: str = ""
-    contents: Annotated[Union[Login, ApiCredential], Field(discriminator="kind")]
+    contents: Annotated[Union[Login, ApiCredential], Field(discriminator="kind", repr=False)]
     notes: Secret = SecretStr("")
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -69,13 +69,14 @@ class Entry(_Model):
             raise InvalidEntryError("Fill in at least one credential.")
 
     def to_bytes(self) -> bytes:
-        return self.model_dump_json().encode("utf-8")
+        # The warnings would print the values they complain about.
+        return self.model_dump_json(warnings=False).encode("utf-8")
 
     @classmethod
     def from_bytes(cls, data: bytes) -> "Entry":
         try:
             return cls.model_validate_json(data)
         except ValidationError:
-            # The original error is dropped because it holds the decrypted entry.
-            raise InvalidEntryError(
-                "This vault has entries from another Valhalla version. Update the app to open it.") from None
+            pass
+        # Raised outside the handler, so it doesn't carry the original error, which holds the decrypted entry.
+        raise InvalidEntryError("This vault has entries from another Valhalla version. Update the app to open it.")
