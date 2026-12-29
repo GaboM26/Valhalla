@@ -23,7 +23,6 @@ from src.valhalla.app.dialogs import (
     password_input,
     run_dialog,
 )
-from src.valhalla.app.labels import FIELD_LABELS, KIND_LABELS
 from src.valhalla.models.entry import ApiCredential, Entry, Login
 from src.valhalla.vault.store import VaultStore
 from src.valhalla.vault.vault import Vault
@@ -135,7 +134,7 @@ class VaultPage(QWidget):
     def _build_actions(self) -> QHBoxLayout:
         add_menu = QMenu(self)
         for contents in (Login(), ApiCredential()):
-            add_menu.addAction(KIND_LABELS[contents.kind],
+            add_menu.addAction(contents.label,
                                lambda contents=contents: self._open_entry(Entry(contents=contents)))
         more_menu = QMenu(self)
         more_menu.addAction("Change master password…", self._change_master_password)
@@ -185,8 +184,9 @@ class VaultPage(QWidget):
             self.main_secret_copied.emit()
 
     def copy_field(self, field: str):
-        self._clipboard.copy(self.selected_entry().contents.reveal(field))
-        self._copied_message = f"{FIELD_LABELS[field]} copied. Clears in {CLEAR_AFTER_SECONDS} seconds."
+        contents = self.selected_entry().contents
+        self._clipboard.copy(contents.reveal(field))
+        self._copied_message = f"{contents.field_label(field)} copied. Clears in {CLEAR_AFTER_SECONDS} seconds."
         self.message.setText(self._copied_message)
 
     def _clear_copied_message(self):
@@ -211,14 +211,14 @@ class VaultPage(QWidget):
         if entry is None:
             self.details.setText("Nothing found." if self.search.text() else "No entries yet.")
             return
-        lines = [f"{FIELD_LABELS[name]}: {value}" for name, value in self._visible_fields(entry).items()]
+        lines = [f"{entry.contents.field_label(name)}: {value}" for name, value in self._visible_fields(entry).items()]
         # Notes often hold recovery codes, so they are only shown on request.
         if entry.notes.get_secret_value():
             lines.append("Has notes. Choose Edit to read them.")
         self.details.setText("\n".join(lines))
         for field in entry.contents.field_names():
             if entry.contents.reveal(field):
-                button = QPushButton(FIELD_LABELS[field])
+                button = QPushButton(entry.contents.field_label(field))
                 button.clicked.connect(lambda _=False, field=field: self.copy_field(field))
                 self.copy_buttons.addWidget(button)
 

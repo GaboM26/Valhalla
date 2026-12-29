@@ -18,12 +18,17 @@ class _Model(BaseModel):
 
 
 class _Contents(_Model):
+    label: ClassVar[str]
     # In the order the app should prefer when copying.
     credentials: ClassVar[Tuple[str, ...]]
 
     @classmethod
     def field_names(cls) -> List[str]:
         return [name for name in cls.model_fields if name != "kind"]
+
+    @classmethod
+    def field_label(cls, name: str) -> str:
+        return cls.model_fields[name].title
 
     @classmethod
     def is_secret(cls, name: str) -> bool:
@@ -35,22 +40,24 @@ class _Contents(_Model):
 
 
 class Login(_Contents):
+    label = "Login"
     credentials = ("password",)
 
     kind: Literal["login"] = "login"
-    username: str = ""
-    password: Secret = SecretStr("")
-    url: str = ""
+    username: str = Field("", title="Username")
+    password: Secret = Field(SecretStr(""), title="Password")
+    url: str = Field("", title="URL")
 
 
 class ApiCredential(_Contents):
+    label = "API credentials"
     credentials = ("client_secret", "api_key", "client_id")
 
     kind: Literal["api"] = "api"
-    client_id: str = ""
-    client_secret: Secret = SecretStr("")
-    api_key: Secret = SecretStr("")
-    url: str = ""
+    client_id: str = Field("", title="Client ID")
+    client_secret: Secret = Field(SecretStr(""), title="Client secret")
+    api_key: Secret = Field(SecretStr(""), title="API key")
+    url: str = Field("", title="URL")
 
 
 class Entry(_Model):

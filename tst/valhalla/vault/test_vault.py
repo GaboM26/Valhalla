@@ -267,6 +267,12 @@ class TestEntry(unittest.TestCase):
             self.assertNotIn("do-not-leak", "".join(traceback.format_exception(None, raised.exception, None)))
             self.assertIsNone(raised.exception.__context__)
 
+    def test_every_field_has_a_label(self):
+        for contents in (Login, ApiCredential):
+            for name in contents.field_names():
+                with self.subTest(contents=contents.label, field=name):
+                    self.assertTrue(contents.field_label(name))
+
     def test_printing_an_entry_hides_its_secrets(self):
         for text in (repr(LOGIN), str(LOGIN), str(LOGIN.model_dump())):
             self.assertNotIn("14-characters!", text)
