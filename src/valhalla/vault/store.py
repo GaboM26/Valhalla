@@ -1,4 +1,5 @@
 import os
+import shutil
 import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path, PurePath
@@ -91,12 +92,13 @@ class VaultStore:
             raise VaultStoreError("Choose a different file for the backup.")
         partial = destination.with_name(destination.name + ".partial")
         try:
-            partial.unlink(missing_ok=True)
-            with closing(_connect(self.path, "rw")) as source, closing(_connect(partial, "rwc")) as target:
-                source.backup(target)
-                self._require_healthy(target)
+            # The transaction keeps other sessions from writing during the copy. SQLite itself never
+            # opens the destination, because many network shares lack the locking it needs.
+            with self._transaction() as connection:
+                self._require_healthy(connection)
+                _copy_durably(self.path, partial)
             os.replace(partial, destination)
-        except (sqlite3.Error, OSError) as error:
+        except OSError as error:
             raise VaultStoreError(f"The backup failed: {error}") from error
         finally:
             _remove_quietly(partial)
@@ -172,6 +174,13 @@ def _database_uri(absolute_path: PurePath, mode: str) -> str:
     if not uri.startswith("file:///"):
         uri = uri.replace("file://", "file:////", 1)
     return f"{uri}?mode={mode}"
+
+
+def _copy_durably(source: Path, destination: Path):
+    with open(source, "rb") as reader, open(destination, "wb") as writer:
+        shutil.copyfileobj(reader, writer)
+        writer.flush()
+        os.fsync(writer.fileno())
 
 
 def _remove_quietly(path: Path):
