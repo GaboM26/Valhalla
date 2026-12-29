@@ -26,6 +26,8 @@ def connect_windows_events(app: QApplication, window: MainWindow):
     events.session_locked.connect(window.lock)
     if not events.hotkey_registered:
         window.tray.showMessage("Valhalla", f"{HOTKEY_TEXT} is used by another program. Open Valhalla from here.")
+    if not events.watches_session:
+        window.tray.showMessage("Valhalla", "Valhalla can't tell when Windows locks. Lock it from here before you leave.")
 
 
 def main() -> int:
@@ -40,9 +42,9 @@ def main() -> int:
     instance = SingleInstance(arguments.vault)
     if ON_WINDOWS:
         let_running_copy_take_focus()
-    if instance.signal_running_copy():
+    if not instance.claim():
+        instance.signal_running_copy()
         return 0
-    instance.listen()
 
     app.setQuitOnLastWindowClosed(not QSystemTrayIcon.isSystemTrayAvailable())
     window = MainWindow(VaultStore(arguments.vault))

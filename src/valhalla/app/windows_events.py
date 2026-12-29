@@ -9,11 +9,12 @@ WTS_SESSION_LOCK = 7
 MOD_ALT, MOD_CONTROL, MOD_NOREPEAT = 0x0001, 0x0002, 0x4000
 HOTKEY_ID = 1
 HOTKEY_TEXT = "Ctrl+Alt+V"
-ANY_PROCESS = -1
+ANY_PROCESS = 0xFFFFFFFF
 
 user32 = ctypes.WinDLL("user32")
 wtsapi32 = ctypes.WinDLL("wtsapi32")
 user32.RegisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT]
+user32.AllowSetForegroundWindow.argtypes = [wintypes.DWORD]
 user32.UnregisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int]
 wtsapi32.WTSRegisterSessionNotification.argtypes = [wintypes.HWND, wintypes.DWORD]
 

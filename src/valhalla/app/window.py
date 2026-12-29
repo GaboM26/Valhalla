@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, Qt, QTimer
@@ -9,7 +10,8 @@ from src.valhalla.app.pages import UnlockPage, VaultPage
 from src.valhalla.vault.store import VaultStore
 from src.valhalla.vault.vault import Vault
 
-AUTO_LOCK_MINUTES = 5
+AUTO_LOCK_SECONDS = 5 * 60
+IDLE_CHECK_SECONDS = 5
 ICON_PATH = Path(__file__).with_name("valhalla.ico")
 ACTIVITY_EVENTS = (QEvent.Type.KeyPress, QEvent.Type.MouseButtonPress, QEvent.Type.MouseMove, QEvent.Type.Wheel)
 
@@ -26,8 +28,9 @@ class MainWindow(QStackedWidget):
         self.unlock_page.unlocked.connect(self._show_vault)
         self.addWidget(self.unlock_page)
 
-        self.auto_lock = QTimer(self, singleShot=True, interval=AUTO_LOCK_MINUTES * 60 * 1000)
-        self.auto_lock.timeout.connect(self.lock)
+        self._last_activity = 0.0
+        self._idle_check = QTimer(self, interval=IDLE_CHECK_SECONDS * 1000)
+        self._idle_check.timeout.connect(self.lock_if_idle)
         QApplication.instance().installEventFilter(self)
 
         self.tray = QSystemTrayIcon(self.windowIcon(), self, toolTip="Valhalla")
@@ -40,7 +43,7 @@ class MainWindow(QStackedWidget):
         self.tray.show()
 
     def lock(self):
-        self.auto_lock.stop()
+        self._idle_check.stop()
         if self.vault_page is not None:
             # done() skips the "discard changes?" question, which nobody may be there to answer.
             for dialog in self.vault_page.findChildren(QDialog):
@@ -50,11 +53,19 @@ class MainWindow(QStackedWidget):
             self.vault_page = None
         self.unlock_page.reset()
 
+    # Compares clock readings because a plain timer would not count time the PC spent asleep.
+    def lock_if_idle(self):
+        if time.monotonic() - self._last_activity >= AUTO_LOCK_SECONDS:
+            self.lock()
+
     def bring_to_front(self):
         self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
         self.show()
-        self.raise_()
-        self.activateWindow()
+        front = QApplication.activeModalWidget() or self
+        front.raise_()
+        front.activateWindow()
+        if front is not self:
+            return
         if self.vault_page is None:
             self.unlock_page.password.setFocus()
         else:
@@ -73,9 +84,14 @@ class MainWindow(QStackedWidget):
         else:
             super().keyPressEvent(event)
 
+    def hideEvent(self, event):
+        self.unlock_page.clear_passwords()
+        super().hideEvent(event)
+
     def eventFilter(self, watched, event):
         if event.type() in ACTIVITY_EVENTS and self.vault_page is not None:
-            self.auto_lock.start()
+            self.lock_if_idle()
+            self._last_activity = time.monotonic()
         return super().eventFilter(watched, event)
 
     def _on_tray_activated(self, reason):
@@ -90,4 +106,5 @@ class MainWindow(QStackedWidget):
         self.addWidget(self.vault_page)
         self.setCurrentWidget(self.vault_page)
         self.vault_page.search.setFocus()
-        self.auto_lock.start()
+        self._last_activity = time.monotonic()
+        self._idle_check.start()
