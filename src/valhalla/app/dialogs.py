@@ -1,5 +1,6 @@
 from dataclasses import replace
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -7,11 +8,12 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
 )
 
 from src.valhalla.app.labels import FIELD_LABELS, KIND_LABELS
-from src.valhalla.vault.crypto import VaultCryptoError
+from src.valhalla.vault.crypto import DamagedEntryError, VaultCryptoError
 from src.valhalla.vault.entry import FIELDS_BY_KIND, SECRET_FIELDS, Entry, InvalidEntryError
 from src.valhalla.vault.store import VaultStoreError
 from src.valhalla.vault.vault import Vault
@@ -21,6 +23,22 @@ EXPECTED_ERRORS = (VaultCryptoError, VaultStoreError, InvalidEntryError)
 
 def password_input() -> QLineEdit:
     return QLineEdit(echoMode=QLineEdit.EchoMode.Password)
+
+
+def run_dialog(dialog: QDialog) -> int:
+    """Deletes the dialog afterwards. A closed dialog would otherwise keep its secrets while its parent lives."""
+    try:
+        return dialog.exec()
+    finally:
+        dialog.deleteLater()
+
+
+def confirm(question: str, parent) -> bool:
+    box = QMessageBox(QMessageBox.Icon.Warning, "Valhalla", question,
+                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
+    box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setDefaultButton(QMessageBox.StandardButton.No)
+    return run_dialog(box) == QMessageBox.StandardButton.Yes
 
 
 class FormDialog(QDialog):
@@ -70,10 +88,16 @@ class EntryDialog(FormDialog):
         self.form.addRow("Notes", self.notes)
         self.add_footer()
 
+    def reject(self):
+        if self._edited_entry() == self._entry or confirm("Discard your changes?", self):
+            super().reject()
+
     def save(self):
+        self._entry = self._vault.save(self._edited_entry())
+
+    def _edited_entry(self) -> Entry:
         fields = {field: widget.text() for field, widget in self.inputs.items() if widget.text()}
-        self._entry = self._vault.save(replace(self._entry, name=self.name.text().strip(), fields=fields,
-                                               notes=self.notes.toPlainText()))
+        return replace(self._entry, name=self.name.text().strip(), fields=fields, notes=self.notes.toPlainText())
 
     def _show_secrets(self, visible: bool):
         mode = QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password
@@ -99,4 +123,8 @@ class ChangeMasterPasswordDialog(FormDialog):
     def save(self):
         if self.new.text() != self.confirmation.text():
             raise InvalidEntryError("The new passwords don't match.")
-        self._vault.change_master_password(self.current.text(), self.new.text())
+        try:
+            self._vault.change_master_password(self.current.text(), self.new.text())
+        except DamagedEntryError as error:
+            raise InvalidEntryError("Some entries are damaged. Lock and unlock the vault, then choose "
+                                    "More > Remove damaged entries before changing the password.") from error

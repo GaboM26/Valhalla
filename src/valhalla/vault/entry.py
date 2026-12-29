@@ -15,9 +15,10 @@ FIELDS_BY_KIND = {
     EntryKind.LOGIN: ("username", "password", "url"),
     EntryKind.API: ("client_id", "client_secret", "api_key", "url"),
 }
+# In order of preference when copying "the" credential of an entry.
 CREDENTIALS_BY_KIND = {
     EntryKind.LOGIN: ("password",),
-    EntryKind.API: ("client_id", "client_secret", "api_key"),
+    EntryKind.API: ("client_secret", "api_key", "client_id"),
 }
 SECRET_FIELDS = frozenset({"password", "client_secret", "api_key"})
 

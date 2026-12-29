@@ -8,14 +8,21 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMenu,
-    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from src.valhalla.app.clipboard import CLEAR_AFTER_SECONDS, SecretClipboard
-from src.valhalla.app.dialogs import EXPECTED_ERRORS, ChangeMasterPasswordDialog, EntryDialog, password_input
+from src.valhalla.app.dialogs import (
+    EXPECTED_ERRORS,
+    ChangeMasterPasswordDialog,
+    EntryDialog,
+    confirm,
+    password_input,
+    run_dialog,
+)
 from src.valhalla.app.labels import FIELD_LABELS, KIND_LABELS
 from src.valhalla.vault.entry import CREDENTIALS_BY_KIND, FIELDS_BY_KIND, SECRET_FIELDS, Entry, EntryKind
 from src.valhalla.vault.store import VaultStore
@@ -56,21 +63,18 @@ class UnlockPage(QWidget):
         self.password.clear()
         self.confirmation.clear()
         self.message.clear()
-        self.submit.setEnabled(True)
         try:
             self._creating = self._store.load_header() is None
         except EXPECTED_ERRORS as error:
+            self._creating = False
             self.message.setText(str(error))
-            self.submit.setEnabled(False)
         self.confirmation.setVisible(self._creating)
         self.submit.setText("Create vault" if self._creating else "Unlock")
         self.intro.setText("Choose a master password. It can't be recovered if you forget it."
-                           if self._creating else "Valhalla is locked.")
+                           if self._creating else "Unlock your vault.")
         self.password.setFocus()
 
     def _submit(self):
-        if not self.submit.isEnabled():
-            return
         if self._creating and self.password.text() != self.confirmation.text():
             self.message.setText("The passwords don't match.")
             return
@@ -119,6 +123,7 @@ class VaultPage(QWidget):
         self.list.currentItemChanged.connect(self._show_selected)
         self.edit_button.clicked.connect(self._edit)
         self.delete_button.clicked.connect(self._delete)
+        self._clipboard.cleared.connect(self.message.clear)
         self.refresh()
         self._report_damage()
 
@@ -204,7 +209,7 @@ class VaultPage(QWidget):
                 self.copy_buttons.addWidget(button)
 
     def _open_entry(self, entry: Entry):
-        if EntryDialog(self._vault, entry, self).exec():
+        if run_dialog(EntryDialog(self._vault, entry, self)):
             self.refresh()
 
     def _edit(self):
@@ -212,36 +217,30 @@ class VaultPage(QWidget):
 
     def _delete(self):
         entry = self.selected_entry()
-        if self._confirm(f"Delete “{entry.name}”? This can't be undone."):
+        if confirm(f"Delete “{entry.name}”? This can't be undone.", self):
             self._attempt(lambda: self._vault.delete(entry.id), "Entry deleted.")
 
     def _remove_damaged(self):
         damaged = list(self._vault.damaged_entry_ids)
-        if self._confirm(f"Remove {len(damaged)} unreadable entries? A backup may still have them."):
+        if confirm(f"Remove unreadable entries ({len(damaged)})? A backup may still have them.", self):
             self._attempt(lambda: [self._vault.delete(entry_id) for entry_id in damaged], "Damaged entries removed.")
-        self.remove_damaged_action.setVisible(bool(self._vault.damaged_entry_ids))
+            self.remove_damaged_action.setVisible(bool(self._vault.damaged_entry_ids))
 
     def _change_master_password(self):
-        if ChangeMasterPasswordDialog(self._vault, self).exec():
+        if run_dialog(ChangeMasterPasswordDialog(self._vault, self)):
             self.message.setText("Master password changed.")
 
     def _back_up(self):
         destination, _ = QFileDialog.getSaveFileName(self, "Back up vault", "valhalla-backup.db", "Vault (*.db)")
-        if destination:
+        # The vault can lock while the file dialog is open.
+        if destination and isValid(self):
             self._attempt(lambda: self._vault.backup(destination), "Backup saved. It opens with this master password.")
 
     def _report_damage(self):
         damaged = len(self._vault.damaged_entry_ids)
         self.remove_damaged_action.setVisible(damaged > 0)
         if damaged:
-            self.message.setText(f"{damaged} entries are damaged and can't be shown.")
-
-    def _confirm(self, question: str) -> bool:
-        box = QMessageBox(QMessageBox.Icon.Warning, "Valhalla", question,
-                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
-        box.setTextFormat(Qt.TextFormat.PlainText)
-        box.setDefaultButton(QMessageBox.StandardButton.No)
-        return box.exec() == QMessageBox.StandardButton.Yes
+            self.message.setText(f"Damaged entries that can't be shown: {damaged}.")
 
     def _attempt(self, action, success: str):
         try:

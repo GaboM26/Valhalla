@@ -1,4 +1,4 @@
-from PySide6.QtWidgets import QStackedWidget
+from PySide6.QtWidgets import QDialog, QStackedWidget
 
 from src.valhalla.app.clipboard import SecretClipboard
 from src.valhalla.app.pages import UnlockPage, VaultPage
@@ -18,11 +18,13 @@ class MainWindow(QStackedWidget):
         self.addWidget(self.unlock_page)
 
     def lock(self):
-        if self.vault_page is None:
-            return
-        self.removeWidget(self.vault_page)
-        self.vault_page.deleteLater()
-        self.vault_page = None
+        if self.vault_page is not None:
+            # done() skips the "discard changes?" question, which nobody may be there to answer.
+            for dialog in self.vault_page.findChildren(QDialog):
+                dialog.done(QDialog.DialogCode.Rejected)
+            self.removeWidget(self.vault_page)
+            self.vault_page.deleteLater()
+            self.vault_page = None
         self.unlock_page.reset()
 
     def _show_vault(self, vault: Vault):
