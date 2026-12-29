@@ -3,7 +3,7 @@ import tempfile
 from pathlib import Path
 
 from src.valhalla.app.window import MainWindow
-from src.valhalla.vault.entry import Entry, EntryKind
+from src.valhalla.vault.entry import ApiCredential, Entry
 from src.valhalla.vault.store import VaultStore
 from src.valhalla.vault.vault import Vault
 
@@ -17,8 +17,8 @@ def run(app) -> int:
     """
     with tempfile.TemporaryDirectory() as folder:
         store = VaultStore(Path(folder) / "vault.db")
-        Vault.create(store, THROWAWAY_PASSWORD).save(Entry(EntryKind.API, "Test", {"api_key": "value"}))
-        works = Vault.open(store, THROWAWAY_PASSWORD).entries()[0].fields == {"api_key": "value"}
+        saved = Vault.create(store, THROWAWAY_PASSWORD).save(Entry(name="Test", contents=ApiCredential(api_key="value")))
+        works = Vault.open(store, THROWAWAY_PASSWORD).entries() == [saved]
         window = MainWindow(store)
         works = works and not window.windowIcon().isNull()
         if sys.platform == "win32":

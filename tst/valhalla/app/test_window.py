@@ -14,13 +14,13 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QLineE
 from src.valhalla.app.dialogs import ChangeMasterPasswordDialog, EntryDialog
 from src.valhalla.app.single_instance import SingleInstance
 from src.valhalla.app.window import AUTO_LOCK_SECONDS, MainWindow
-from src.valhalla.vault.entry import Entry, EntryKind
+from src.valhalla.vault.entry import ApiCredential, Entry, Login
 from src.valhalla.vault.store import VaultStore, VaultStoreError
 from src.valhalla.vault.vault import Vault
 
 MASTER_PASSWORD = "correct horse battery"
-MAIL = Entry(EntryKind.LOGIN, "Mail", {"username": "gabo", "password": "mail-secret"}, notes="recovery-code")
-BILLING = Entry(EntryKind.API, "Billing", {"client_id": "abc", "client_secret": "billing-secret"})
+MAIL = Entry(name="Mail", contents=Login(username="gabo", password="mail-secret"), notes="recovery-code")
+BILLING = Entry(name="Billing", contents=ApiCredential(client_id="abc", client_secret="billing-secret"))
 
 app = QApplication.instance() or QApplication([])
 
@@ -172,14 +172,22 @@ class TestDialogs(WindowTestCase):
         self.vault = Vault.create(self.store, MASTER_PASSWORD)
 
     def test_adding_api_credentials(self):
-        dialog = EntryDialog(self.vault, Entry(EntryKind.API, ""))
+        dialog = EntryDialog(self.vault, Entry(contents=ApiCredential()))
         dialog.name.setText("Billing")
         dialog.inputs["api_key"].setText("key")
         dialog.accept()
-        self.assertEqual(self.vault.entries()[0].fields, {"api_key": "key"})
+        self.assertEqual(self.vault.entries()[0].contents, ApiCredential(api_key="key"))
+
+    def test_editing_notes_survives_reopening(self):
+        dialog = EntryDialog(self.vault, self.vault.save(MAIL))
+        dialog.notes.setPlainText("new-code")
+        dialog.accept()
+        reopened = Vault.open(self.store, MASTER_PASSWORD).entries()[0]
+        self.assertEqual(reopened.notes.get_secret_value(), "new-code")
+        self.assertEqual(reopened.contents, MAIL.contents)
 
     def test_an_invalid_entry_keeps_the_dialog_open(self):
-        dialog = EntryDialog(self.vault, Entry(EntryKind.LOGIN, ""))
+        dialog = EntryDialog(self.vault, Entry(contents=Login()))
         dialog.show()
         dialog.accept()
         self.assertTrue(dialog.isVisible())
