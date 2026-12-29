@@ -26,7 +26,7 @@ The first start asks you to choose a master password of at least 12 characters. 
 | Esc | Hide |
 
 Valhalla stays in the tray. It locks 5 minutes after you last used it and when you lock Windows.
-Copied values are cleared after 20 seconds and kept out of the Windows clipboard history.
+Copied values are cleared after 120 seconds and kept out of the Windows clipboard history.
 
 ## Back up
 Your entries are only in `%LOCALAPPDATA%\Valhalla\vault.db`. Use **More > Back up** and keep the copy
