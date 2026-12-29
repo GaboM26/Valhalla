@@ -41,13 +41,13 @@ class MainWindow(QStackedWidget):
 
     def lock(self):
         self.auto_lock.stop()
-        if self.vault_page is None:
-            return
-        for dialog in self.vault_page.findChildren(QDialog):
-            dialog.reject()
-        self.removeWidget(self.vault_page)
-        self.vault_page.deleteLater()
-        self.vault_page = None
+        if self.vault_page is not None:
+            # done() skips the "discard changes?" question, which nobody may be there to answer.
+            for dialog in self.vault_page.findChildren(QDialog):
+                dialog.done(QDialog.DialogCode.Rejected)
+            self.removeWidget(self.vault_page)
+            self.vault_page.deleteLater()
+            self.vault_page = None
         self.unlock_page.reset()
 
     def bring_to_front(self):
@@ -74,7 +74,7 @@ class MainWindow(QStackedWidget):
             super().keyPressEvent(event)
 
     def eventFilter(self, watched, event):
-        if self.vault_page is not None and event.type() in ACTIVITY_EVENTS:
+        if event.type() in ACTIVITY_EVENTS and self.vault_page is not None:
             self.auto_lock.start()
         return super().eventFilter(watched, event)
 
@@ -85,6 +85,8 @@ class MainWindow(QStackedWidget):
     def _show_vault(self, vault: Vault):
         self.vault_page = VaultPage(vault, self._clipboard)
         self.vault_page.lock_requested.connect(self.lock)
+        # Hiding returns focus to the program the secret is for.
+        self.vault_page.main_secret_copied.connect(self.hide)
         self.addWidget(self.vault_page)
         self.setCurrentWidget(self.vault_page)
         self.vault_page.search.setFocus()

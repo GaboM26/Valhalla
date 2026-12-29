@@ -3,12 +3,12 @@ import tempfile
 import unittest
 from contextlib import closing
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
 from src.valhalla.vault.crypto import DamagedEntryError, UnlockError, WeakMasterPasswordError
 from src.valhalla.vault.entry import Entry, EntryKind, InvalidEntryError
-from src.valhalla.vault.store import VaultChangedError, VaultStore, VaultStoreError
+from src.valhalla.vault.store import VaultChangedError, VaultStore, VaultStoreError, _database_uri
 from src.valhalla.vault.vault import Vault
 
 MASTER_PASSWORD = "correct horse battery"
@@ -197,6 +197,11 @@ class TestStore(VaultTestCase):
         with patch("sqlite3.connect", connect_with_full_disk), self.assertRaisesRegex(VaultStoreError, "full"):
             self.vault.save(Entry(EntryKind.LOGIN, "Big", {"password": "x" * 100_000}))
         self.assertEqual(len(Vault.open(self.store, MASTER_PASSWORD).entries()), 1)
+
+    def test_windows_paths_become_uris_sqlite_accepts(self):
+        self.assertEqual(_database_uri(PureWindowsPath(r"\\nas\share\my vault.db"), "rw"),
+                         "file:////nas/share/my%20vault.db?mode=rw")
+        self.assertEqual(_database_uri(PureWindowsPath(r"C:\vault.db"), "rw"), "file:///C:/vault.db?mode=rw")
 
     def test_backup_refuses_the_vault_itself(self):
         with self.assertRaises(VaultStoreError):

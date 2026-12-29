@@ -1,4 +1,4 @@
-from PySide6.QtCore import QMimeData, QObject, QTimer
+from PySide6.QtCore import QMimeData, QObject, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 
 CLEAR_AFTER_SECONDS = 20
@@ -13,6 +13,7 @@ DWORD_ZERO = bytes(4)
 
 
 class SecretClipboard(QObject):
+    cleared = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -36,3 +37,4 @@ class SecretClipboard(QObject):
         if self._copied is not None and QGuiApplication.clipboard().text() == self._copied:
             QGuiApplication.clipboard().clear()
         self._copied = None
+        self.cleared.emit()
