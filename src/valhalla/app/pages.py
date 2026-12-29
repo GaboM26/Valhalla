@@ -96,6 +96,7 @@ class VaultPage(QWidget):
         super().__init__()
         self._vault = vault
         self._clipboard = clipboard
+        self._copied_message = ""
         self.search = QLineEdit(placeholderText="Search", clearButtonEnabled=True)
         self.search.installEventFilter(self)
         self.list = QListWidget()
@@ -123,7 +124,7 @@ class VaultPage(QWidget):
         self.list.currentItemChanged.connect(self._show_selected)
         self.edit_button.clicked.connect(self._edit)
         self.delete_button.clicked.connect(self._delete)
-        self._clipboard.cleared.connect(self.message.clear)
+        self._clipboard.cleared.connect(self._clear_copied_message)
         self.refresh()
         self._report_damage()
 
@@ -179,7 +180,12 @@ class VaultPage(QWidget):
 
     def copy_field(self, field: str):
         self._clipboard.copy(self.selected_entry().fields[field])
-        self.message.setText(f"{FIELD_LABELS[field]} copied. Clears in {CLEAR_AFTER_SECONDS} seconds.")
+        self._copied_message = f"{FIELD_LABELS[field]} copied. Clears in {CLEAR_AFTER_SECONDS} seconds."
+        self.message.setText(self._copied_message)
+
+    def _clear_copied_message(self):
+        if self.message.text() == self._copied_message:
+            self.message.clear()
 
     @staticmethod
     def _visible_fields(entry: Entry) -> dict:
