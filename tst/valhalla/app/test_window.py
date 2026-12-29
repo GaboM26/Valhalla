@@ -81,7 +81,6 @@ class TestUnlocking(WindowTestCase):
         self.assertIs(window.currentWidget(), window.unlock_page)
         self.assertEqual(window.unlock_page.password.text(), "")
 
-
     def test_unlocking_works_again_after_a_temporary_file_error(self):
         window = self.open_window(MAIL)
         with patch.object(VaultStore, "load_header", side_effect=VaultStoreError("database is locked")):
@@ -275,6 +274,16 @@ class TestSingleInstance(WindowTestCase):
 
 
 class TestClipboard(WindowTestCase):
+
+    def test_clearing_removes_only_the_copied_message(self):
+        page = self.open_window(MAIL).vault_page
+        page.copy_field("password")
+        page._clipboard.clear()
+        self.assertEqual(page.message.text(), "")
+        page.copy_field("password")
+        page.message.setText("The backup failed.")
+        page._clipboard.clear()
+        self.assertEqual(page.message.text(), "The backup failed.")
 
     def test_clears_only_what_it_copied(self):
         clipboard = self.open_window()._clipboard

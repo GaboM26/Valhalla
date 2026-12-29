@@ -87,9 +87,10 @@ class EntryDialog(FormDialog):
         self.notes = QPlainTextEdit(entry.notes)
         self.form.addRow("Notes", self.notes)
         self.add_footer()
+        self._unchanged = self._edited_entry()
 
     def reject(self):
-        if self._edited_entry() == self._entry or confirm("Discard your changes?", self):
+        if self._edited_entry() == self._unchanged or confirm("Discard your changes?", self):
             super().reject()
 
     def save(self):
