@@ -5,3 +5,5 @@ __pycache__/
 bin/
 build/
 dist/
+*.db
+src/valhalla/config/secrets.yaml

@@ -1,8 +1,2 @@
-# Dependency list
-pymysql
-pandas
-numpy
-pyyaml
-tabulate
 cryptography>=44
 PySide6-Essentials>=6.8
