@@ -7,10 +7,11 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMessageBox
 
 from src.valhalla.app.dialogs import ChangeMasterPasswordDialog, EntryDialog
+from src.valhalla.app.single_instance import SingleInstance
 from src.valhalla.app.window import MainWindow
 from src.valhalla.vault.entry import Entry, EntryKind
 from src.valhalla.vault.store import VaultStore
@@ -158,6 +159,52 @@ class TestDialogs(WindowTestCase):
         dialog.confirmation.setText("a brand new password")
         dialog.accept()
         Vault.open(self.store, "a brand new password")
+
+
+class TestStayingInTheBackground(WindowTestCase):
+
+    def test_auto_lock_restarts_with_activity_and_stops_when_locked(self):
+        window = self.open_window(MAIL)
+        window.auto_lock.setTimerType(Qt.TimerType.PreciseTimer)
+        window.auto_lock.start(60_000)
+        QTest.qWait(50)
+        idle = window.auto_lock.remainingTime()
+        QTest.keyClick(window.vault_page.search, Qt.Key.Key_A)
+        self.assertGreater(window.auto_lock.remainingTime(), idle)
+        window.lock()
+        self.assertFalse(window.auto_lock.isActive())
+
+    def test_locks_when_idle_even_with_a_dialog_open(self):
+        window = self.open_window(MAIL)
+        window.auto_lock.start(100)
+        window.vault_page.edit_button.click()
+        self.assertIsNone(window.vault_page)
+        self.assertEqual([widget for widget in QApplication.topLevelWidgets()
+                          if isinstance(widget, EntryDialog) and widget.isVisible()], [])
+
+    def test_escape_hides_and_the_window_can_come_back(self):
+        window = self.open_window(MAIL)
+        QTest.keyClick(window.vault_page.search, Qt.Key.Key_Escape)
+        self.assertFalse(window.isVisible())
+        window.bring_to_front()
+        self.assertTrue(window.isVisible())
+
+
+class TestSingleInstance(WindowTestCase):
+
+    def test_a_second_copy_wakes_the_first(self):
+        first, second = SingleInstance(self.store.path), SingleInstance(self.store.path)
+        self.assertFalse(second.signal_running_copy())
+        self.assertTrue(first.listen())
+        requests = QSignalSpy(first.show_requested)
+        self.assertTrue(second.signal_running_copy())
+        QTest.qWait(200)
+        self.assertEqual(requests.count(), 1)
+
+    def test_other_vaults_are_independent(self):
+        first = SingleInstance(self.store.path)
+        self.assertTrue(first.listen())
+        self.assertFalse(SingleInstance(self.store.path.with_name("other.db")).signal_running_copy())
 
 
 class TestClipboard(WindowTestCase):

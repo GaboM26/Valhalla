@@ -3,10 +3,16 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
+from src.valhalla.app import smoke_test
+from src.valhalla.app.single_instance import SingleInstance
 from src.valhalla.app.window import MainWindow
 from src.valhalla.vault.store import VaultStore
+
+ON_WINDOWS = sys.platform == "win32"
+if ON_WINDOWS:
+    from src.valhalla.app.windows_events import HOTKEY_TEXT, WindowsEvents, let_running_copy_take_focus
 
 
 def default_vault_path() -> Path:
@@ -14,13 +20,36 @@ def default_vault_path() -> Path:
     return Path(data_folder) / "Valhalla" / "vault.db"
 
 
+def connect_windows_events(app: QApplication, window: MainWindow):
+    events = WindowsEvents(app, int(window.winId()), window)
+    events.hotkey_pressed.connect(window.toggle)
+    events.session_locked.connect(window.lock)
+    if not events.hotkey_registered:
+        window.tray.showMessage("Valhalla", f"{HOTKEY_TEXT} is used by another program. Open Valhalla from here.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Valhalla password vault")
     parser.add_argument("--vault", type=Path, default=default_vault_path(), help="path to the vault file")
+    parser.add_argument("--smoke-test", action="store_true", help="check this build and exit")
     arguments = parser.parse_args()
     app = QApplication(sys.argv[:1])
+    if arguments.smoke_test:
+        return smoke_test.run(app)
+
+    instance = SingleInstance(arguments.vault)
+    if ON_WINDOWS:
+        let_running_copy_take_focus()
+    if instance.signal_running_copy():
+        return 0
+    instance.listen()
+
+    app.setQuitOnLastWindowClosed(not QSystemTrayIcon.isSystemTrayAvailable())
     window = MainWindow(VaultStore(arguments.vault))
-    window.show()
+    instance.show_requested.connect(window.bring_to_front)
+    if ON_WINDOWS:
+        connect_windows_events(app, window)
+    window.bring_to_front()
     return app.exec()
 
 

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from src.valhalla.app.clipboard import CLEAR_AFTER_SECONDS, SecretClipboard
 from src.valhalla.app.dialogs import EXPECTED_ERRORS, ChangeMasterPasswordDialog, EntryDialog, password_input
@@ -227,7 +228,8 @@ class VaultPage(QWidget):
 
     def _back_up(self):
         destination, _ = QFileDialog.getSaveFileName(self, "Back up vault", "valhalla-backup.db", "Vault (*.db)")
-        if destination:
+        # The vault may have locked itself while the file dialog was open.
+        if destination and isValid(self):
             self._attempt(lambda: self._vault.backup(destination), "Backup saved. It opens with this master password.")
 
     def _report_damage(self):
