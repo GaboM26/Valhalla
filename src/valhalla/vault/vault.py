@@ -4,19 +4,19 @@ from typing import List
 
 from src.valhalla.vault.crypto import DamagedEntryError, VaultHeader, VaultKey, generate_vault_key, unlock
 from src.valhalla.vault.entry import Entry
-from src.valhalla.vault.store import SealedEntries, VaultStore, VaultStoreError
+from src.valhalla.vault.store import SealedEntries, VaultStore
 
 
 class Vault:
     """An unlocked vault. Drop every reference to it to lock it."""
 
-    def __init__(self, store: VaultStore, header: VaultHeader, key: VaultKey):
+    def __init__(self, store: VaultStore, header: VaultHeader, key: VaultKey, sealed_entries: SealedEntries):
         self._store = store
         self._header = header
         self._key = key
         self._entries = {}
         self.damaged_entry_ids = []
-        for entry_id, sealed in store.load_entries().items():
+        for entry_id, sealed in sealed_entries.items():
             try:
                 self._entries[entry_id] = Entry.from_bytes(key.decrypt_entry(entry_id, sealed))
             except DamagedEntryError:
@@ -27,14 +27,12 @@ class Vault:
         key = generate_vault_key()
         header = key.wrap(master_password)
         store.create(header)
-        return cls(store, header, key)
+        return cls(store, header, key, {})
 
     @classmethod
     def open(cls, store: VaultStore, master_password: str) -> "Vault":
-        header = store.load_header()
-        if header is None:
-            raise VaultStoreError(f"There is no vault at {store.path}.")
-        return cls(store, header, unlock(header, master_password))
+        header, sealed_entries = store.load()
+        return cls(store, header, unlock(header, master_password), sealed_entries)
 
     def entries(self) -> List[Entry]:
         return sorted(self._entries.values(), key=lambda entry: entry.name.casefold())
@@ -45,13 +43,13 @@ class Vault:
         saved = replace(entry, created_at=entry.created_at or now, updated_at=now)
         self._store.save_entry(self._header.vault_id, saved.id, self._key.encrypt_entry(saved.id, saved.to_bytes()))
         self._entries[saved.id] = saved
+        self._forget_damage(saved.id)
         return saved
 
     def delete(self, entry_id: str):
         self._store.delete_entry(self._header.vault_id, entry_id)
         self._entries.pop(entry_id, None)
-        if entry_id in self.damaged_entry_ids:
-            self.damaged_entry_ids.remove(entry_id)
+        self._forget_damage(entry_id)
 
     # A new vault key, not just a new wrapping, so a leaked old password can't open later entries.
     def change_master_password(self, current: str, new: str):
@@ -68,3 +66,7 @@ class Vault:
 
     def backup(self, destination):
         self._store.backup(destination)
+
+    def _forget_damage(self, entry_id: str):
+        if entry_id in self.damaged_entry_ids:
+            self.damaged_entry_ids.remove(entry_id)

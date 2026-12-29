@@ -4,6 +4,7 @@ import unittest
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from src.valhalla.vault.crypto import DamagedEntryError, UnlockError, WeakMasterPasswordError
 from src.valhalla.vault.entry import Entry, EntryKind, InvalidEntryError
@@ -67,6 +68,19 @@ class TestVault(VaultTestCase):
         vault = Vault.open(self.store, MASTER_PASSWORD)
         self.assertEqual([entry.id for entry in vault.entries()], [API.id])
         self.assertEqual(vault.damaged_entry_ids, [LOGIN.id])
+
+    def test_saving_over_a_damaged_entry_repairs_it(self):
+        self.vault.save(LOGIN)
+        self.damage(LOGIN.id)
+        vault = Vault.open(self.store, MASTER_PASSWORD)
+        vault.save(LOGIN)
+        self.assertEqual(vault.damaged_entry_ids, [])
+
+    def test_refuses_to_open_entries_from_another_version(self):
+        with patch("src.valhalla.vault.entry.ENTRY_VERSION", 2):
+            self.vault.save(LOGIN)
+        with self.assertRaises(InvalidEntryError):
+            Vault.open(self.store, MASTER_PASSWORD)
 
     def test_creating_never_overwrites_a_vault(self):
         self.vault.save(LOGIN)
@@ -142,6 +156,47 @@ class TestStore(VaultTestCase):
         self.vault.backup(destination)
         self.assertEqual(len(Vault.open(VaultStore(destination), MASTER_PASSWORD).entries()), 1)
         self.assertEqual({path.name for path in self.path.parent.iterdir()}, {"vault.db", "backup.db"})
+
+    def test_a_failed_backup_keeps_the_previous_one(self):
+        destination = self.path.with_name("backup.db")
+        self.vault.save(LOGIN)
+        self.vault.backup(destination)
+        good_backup = destination.read_bytes()
+        vault_file = self.path.read_bytes()
+        broken_files = {
+            "missing": None,
+            "empty": b"",
+            "corrupted": vault_file[:4096] + b"\xff" * (len(vault_file) - 4096),
+        }
+        for name, content in broken_files.items():
+            with self.subTest(name):
+                self.path.unlink(missing_ok=True)
+                if content is not None:
+                    self.path.write_bytes(content)
+                with self.assertRaises(VaultStoreError):
+                    self.vault.backup(destination)
+                self.assertEqual(destination.read_bytes(), good_backup)
+                self.assertFalse(destination.with_name("backup.db.partial").exists())
+
+    def test_a_vanished_vault_is_reported_and_not_recreated(self):
+        self.path.unlink()
+        with self.assertRaises(VaultStoreError) as caught:
+            self.vault.save(LOGIN)
+        self.assertNotIsInstance(caught.exception, VaultChangedError)
+        self.assertFalse(self.path.exists())
+
+    def test_a_full_disk_is_reported_and_changes_nothing(self):
+        self.vault.save(LOGIN)
+        connect = sqlite3.connect
+
+        def connect_with_full_disk(*args, **kwargs):
+            connection = connect(*args, **kwargs)
+            connection.execute("PRAGMA max_page_count = 1")
+            return connection
+
+        with patch("sqlite3.connect", connect_with_full_disk), self.assertRaisesRegex(VaultStoreError, "full"):
+            self.vault.save(Entry(EntryKind.LOGIN, "Big", {"password": "x" * 100_000}))
+        self.assertEqual(len(Vault.open(self.store, MASTER_PASSWORD).entries()), 1)
 
     def test_backup_refuses_the_vault_itself(self):
         with self.assertRaises(VaultStoreError):

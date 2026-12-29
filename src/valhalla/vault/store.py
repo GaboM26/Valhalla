@@ -2,7 +2,7 @@ import os
 import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, Optional, Tuple
 
 from src.valhalla.vault.crypto import KdfParams, VaultHeader
 
@@ -22,6 +22,8 @@ SCHEMA = (
         sealed BLOB NOT NULL
     ) STRICT""",
 )
+
+HEADER_COLUMN_TYPES = (str, int, int, int, int, bytes, bytes)
 
 SealedEntries = Dict[str, bytes]
 
@@ -47,18 +49,21 @@ class VaultStore:
         with self._transaction() as connection:
             return self._read_header(connection)
 
-    def create(self, header: VaultHeader):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+    def load(self) -> Tuple[VaultHeader, SealedEntries]:
         with self._transaction() as connection:
+            return self._require_header(connection), self._read_entries(connection)
+
+    def create(self, header: VaultHeader):
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            raise VaultStoreError(f"Can't create the vault folder: {error}") from error
+        with self._transaction(mode="rwc") as connection:
             if self._read_header(connection) is not None:
                 raise VaultStoreError(f"A vault already exists at {self.path}.")
             for statement in SCHEMA:
                 connection.execute(statement)
             self._write_header(connection, header)
-
-    def load_entries(self) -> SealedEntries:
-        with self._transaction() as connection:
-            return self._read_entries(connection)
 
     def save_entry(self, vault_id: str, entry_id: str, sealed: bytes):
         with self._transaction() as connection:
@@ -87,31 +92,47 @@ class VaultStore:
         partial = destination.with_name(destination.name + ".partial")
         try:
             partial.unlink(missing_ok=True)
-            with closing(sqlite3.connect(self.path)) as source, closing(sqlite3.connect(partial)) as target:
+            with closing(_connect(self.path, "rw")) as source, closing(_connect(partial, "rwc")) as target:
                 source.backup(target)
+                self._require_healthy(target)
             os.replace(partial, destination)
         except (sqlite3.Error, OSError) as error:
             raise VaultStoreError(f"The backup failed: {error}") from error
+        finally:
+            _remove_quietly(partial)
 
     @contextmanager
-    def _transaction(self):
+    def _transaction(self, mode: str = "rw"):
         try:
-            with closing(sqlite3.connect(self.path, isolation_level=None)) as connection:
+            with closing(_connect(self.path, mode)) as connection:
                 connection.execute("PRAGMA secure_delete = ON")
                 connection.execute("BEGIN IMMEDIATE")
                 try:
                     yield connection
                 except BaseException:
-                    connection.execute("ROLLBACK")
+                    # SQLite may already have rolled back, for example when the disk is full.
+                    if connection.in_transaction:
+                        connection.execute("ROLLBACK")
                     raise
                 connection.execute("COMMIT")
         except sqlite3.Error as error:
             raise VaultStoreError(f"Can't use the vault file: {error}") from error
 
     def _require_vault(self, connection, vault_id: str):
-        header = self._read_header(connection)
-        if header is None or header.vault_id != vault_id:
+        if self._require_header(connection).vault_id != vault_id:
             raise VaultChangedError()
+
+    def _require_header(self, connection) -> VaultHeader:
+        header = self._read_header(connection)
+        if header is None:
+            raise VaultStoreError(f"There is no vault in {self.path}.")
+        return header
+
+    def _require_healthy(self, connection):
+        if connection.execute("PRAGMA quick_check").fetchone() != ("ok",):
+            raise VaultStoreError("The vault file is damaged, so it was not backed up.")
+        self._require_header(connection)
+        self._read_entries(connection)
 
     @staticmethod
     def _read_header(connection) -> Optional[VaultHeader]:
@@ -121,6 +142,8 @@ class VaultStore:
                                  "kdf_memory_kib, salt, wrapped_key FROM vault").fetchone()
         if row is None:
             return None
+        if tuple(map(type, row)) != HEADER_COLUMN_TYPES:
+            raise VaultStoreError("The vault file is damaged.")
         vault_id, format_version, iterations, lanes, memory_kib, salt, wrapped_key = row
         return VaultHeader(vault_id, format_version, KdfParams(iterations, lanes, memory_kib), salt, wrapped_key)
 
@@ -132,4 +155,19 @@ class VaultStore:
 
     @staticmethod
     def _read_entries(connection) -> SealedEntries:
-        return dict(connection.execute("SELECT id, sealed FROM entries"))
+        entries = dict(connection.execute("SELECT id, sealed FROM entries"))
+        if not all(type(sealed) is bytes for sealed in entries.values()):
+            raise VaultStoreError("The vault file is damaged.")
+        return entries
+
+
+# Unlike a plain connect, mode "rw" never creates an empty file where a vault went missing.
+def _connect(path: Path, mode: str) -> sqlite3.Connection:
+    return sqlite3.connect(f"{path.absolute().as_uri()}?mode={mode}", uri=True, isolation_level=None)
+
+
+def _remove_quietly(path: Path):
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass

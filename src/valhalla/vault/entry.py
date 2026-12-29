@@ -53,5 +53,5 @@ class Entry:
         values = json.loads(data)
         version = values.pop("version")
         if version != ENTRY_VERSION:
-            raise InvalidEntryError(f"Entry version {version} is not supported.")
+            raise InvalidEntryError("This vault has entries from another Valhalla version. Update the app to open it.")
         return cls(**{**values, "kind": EntryKind(values["kind"])})
