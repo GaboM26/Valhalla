@@ -58,9 +58,12 @@ class UnlockPage(QWidget):
         self.submit.clicked.connect(self._submit)
         self.reset()
 
-    def reset(self):
+    def clear_passwords(self):
         self.password.clear()
         self.confirmation.clear()
+
+    def reset(self):
+        self.clear_passwords()
         self.message.clear()
         try:
             self._creating = self._store.load_header() is None
@@ -90,6 +93,7 @@ class UnlockPage(QWidget):
 
 class VaultPage(QWidget):
     lock_requested = Signal()
+    main_secret_copied = Signal()
 
     def __init__(self, vault: Vault, clipboard: SecretClipboard):
         super().__init__()
@@ -177,6 +181,7 @@ class VaultPage(QWidget):
         entry = self.selected_entry()
         if entry:
             self.copy_field(next(name for name in entry.contents.credentials if entry.contents.reveal(name)))
+            self.main_secret_copied.emit()
 
     def copy_field(self, field: str):
         contents = self.selected_entry().contents

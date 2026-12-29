@@ -1,5 +1,6 @@
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -7,11 +8,12 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QLineEdit, QMessageBox
 
 from src.valhalla.app.dialogs import ChangeMasterPasswordDialog, EntryDialog
-from src.valhalla.app.window import MainWindow
+from src.valhalla.app.single_instance import SingleInstance
+from src.valhalla.app.window import AUTO_LOCK_SECONDS, MainWindow
 from src.valhalla.models.entry import ApiCredential, Entry, Login
 from src.valhalla.vault.store import VaultStore, VaultStoreError
 from src.valhalla.vault.vault import Vault
@@ -224,6 +226,106 @@ class TestDialogs(WindowTestCase):
         dialog.confirmation.setText("a brand new password")
         dialog.accept()
         Vault.open(self.store, "a brand new password")
+
+
+class TestStayingInTheBackground(WindowTestCase):
+
+    def test_locks_after_the_idle_time_and_not_before(self):
+        window = self.open_window(MAIL)
+        with self.at_seconds_from_now(AUTO_LOCK_SECONDS - 1):
+            window.lock_if_idle()
+            self.assertIsNotNone(window.vault_page)
+            QTest.keyClick(window.vault_page.search, Qt.Key.Key_A)
+        with self.at_seconds_from_now(AUTO_LOCK_SECONDS + 1):
+            window.lock_if_idle()
+            self.assertIsNotNone(window.vault_page)
+        with self.at_seconds_from_now(2 * AUTO_LOCK_SECONDS):
+            window.lock_if_idle()
+        self.assertIsNone(window.vault_page)
+
+    def test_a_key_press_after_the_idle_time_locks_instead_of_extending(self):
+        window = self.open_window(MAIL)
+        with self.at_seconds_from_now(AUTO_LOCK_SECONDS + 1):
+            QTest.keyClick(window.vault_page.search, Qt.Key.Key_A)
+        self.assertIsNone(window.vault_page)
+
+    def test_the_input_that_triggers_the_lock_does_nothing_else(self):
+        window = self.open_window(MAIL)
+        with self.at_seconds_from_now(AUTO_LOCK_SECONDS + 1):
+            QTest.keyClick(window.vault_page.search, Qt.Key.Key_Return)
+        self.assertIsNone(window.vault_page)
+        self.assertEqual(QApplication.clipboard().text(), "")
+        self.assertEqual(window.unlock_page.message.text(), "")
+
+    def test_waking_up_to_a_delete_prompt_does_not_delete(self):
+        window = self.open_window(MAIL)
+
+        def confirm_after_the_idle_time():
+            yes = window.vault_page.findChild(QMessageBox).button(QMessageBox.StandardButton.Yes)
+            with self.at_seconds_from_now(AUTO_LOCK_SECONDS + 1):
+                QTest.mouseClick(yes, Qt.MouseButton.LeftButton)
+
+        QTimer.singleShot(50, confirm_after_the_idle_time)
+        window.vault_page.delete_button.click()
+        self.assertIsNone(window.vault_page)
+        self.assertEqual(len(Vault.open(self.store, MASTER_PASSWORD).entries()), 1)
+
+    def test_the_idle_check_locks_even_with_a_dialog_open(self):
+        window = self.open_window(MAIL)
+        window._idle_check.start(50)
+        with patch("src.valhalla.app.window.AUTO_LOCK_SECONDS", 0.1):
+            window.vault_page.edit_button.click()
+        self.assertIsNone(window.vault_page)
+
+    def test_hiding_clears_a_half_typed_master_password(self):
+        window = MainWindow(self.store)
+        window.show()
+        QTest.keyClicks(window.unlock_page.password, "half")
+        QTest.keyClick(window.unlock_page.password, Qt.Key.Key_Escape)
+        self.assertFalse(window.isVisible())
+        self.assertEqual(window.unlock_page.password.text(), "")
+
+    @staticmethod
+    def at_seconds_from_now(seconds):
+        return patch("src.valhalla.app.window.time.monotonic", return_value=time.monotonic() + seconds)
+
+    def test_enter_hides_the_window_but_a_copy_button_does_not(self):
+        window = self.open_window(MAIL)
+        window.vault_page.copy_field("username")
+        self.assertTrue(window.isVisible())
+        QTest.keyClick(window.vault_page.search, Qt.Key.Key_Return)
+        self.assertFalse(window.isVisible())
+        self.assertEqual(QApplication.clipboard().text(), "mail-secret")
+
+    def test_escape_hides_and_the_window_can_come_back(self):
+        window = self.open_window(MAIL)
+        QTest.keyClick(window.vault_page.search, Qt.Key.Key_Escape)
+        self.assertFalse(window.isVisible())
+        window.bring_to_front()
+        self.assertTrue(window.isVisible())
+
+
+class TestSingleInstance(WindowTestCase):
+
+    def test_a_second_copy_wakes_the_first(self):
+        first, second = SingleInstance(self.store.path), SingleInstance(self.store.path)
+        self.assertTrue(first.claim())
+        self.assertFalse(second.claim())
+        requests = QSignalSpy(first.show_requested)
+        self.assertTrue(second.signal_running_copy())
+        QTest.qWait(200)
+        self.assertEqual(requests.count(), 1)
+
+    def test_the_same_file_is_recognized_through_another_path(self):
+        folder = self.store.path.parent
+        first = SingleInstance(self.store.path)
+        self.assertTrue(first.claim())
+        self.assertFalse(SingleInstance(folder / ".." / folder.name / self.store.path.name).claim())
+
+    def test_other_vaults_are_independent(self):
+        first = SingleInstance(self.store.path)
+        self.assertTrue(first.claim())
+        self.assertTrue(SingleInstance(self.store.path.with_name("other.db")).claim())
 
 
 class TestClipboard(WindowTestCase):
