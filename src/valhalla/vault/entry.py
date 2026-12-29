@@ -1,57 +1,81 @@
-import json
 import uuid
-from dataclasses import asdict, dataclass, field
-from enum import Enum
+from datetime import datetime
+from typing import Annotated, ClassVar, List, Literal, Optional, Tuple, Union
 
-ENTRY_VERSION = 1
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, SecretStr, ValidationError
 
-
-class EntryKind(str, Enum):
-    LOGIN = "login"
-    API = "api"
-
-
-FIELDS_BY_KIND = {
-    EntryKind.LOGIN: ("username", "password", "url"),
-    EntryKind.API: ("client_id", "client_secret", "api_key", "url"),
-}
-CREDENTIALS_BY_KIND = {
-    EntryKind.LOGIN: ("password",),
-    EntryKind.API: ("client_id", "client_secret", "api_key"),
-}
-SECRET_FIELDS = frozenset({"password", "client_secret", "api_key"})
+# Saving is the only thing that turns entries into JSON, and it needs the real value.
+Secret = Annotated[SecretStr, PlainSerializer(SecretStr.get_secret_value, when_used="json")]
 
 
 class InvalidEntryError(ValueError):
     pass
 
 
-@dataclass(frozen=True)
-class Entry:
-    kind: EntryKind
-    name: str
-    fields: dict = field(default_factory=dict, repr=False)
-    notes: str = field(default="", repr=False)
-    id: str = field(default_factory=lambda: str(uuid.uuid4()))
-    created_at: str = ""
-    updated_at: str = ""
+# Unknown fields are refused, because saving the entry again would silently drop them.
+class _Model(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
-    def validate(self):
+
+class _Contents(_Model):
+    # In the order the app should prefer when copying.
+    credentials: ClassVar[Tuple[str, ...]]
+
+    @classmethod
+    def field_names(cls) -> List[str]:
+        return [name for name in cls.model_fields if name != "kind"]
+
+    @classmethod
+    def is_secret(cls, name: str) -> bool:
+        return cls.model_fields[name].annotation is SecretStr
+
+    def reveal(self, name: str) -> str:
+        value = getattr(self, name)
+        return value.get_secret_value() if isinstance(value, SecretStr) else value
+
+
+class Login(_Contents):
+    credentials = ("password",)
+
+    kind: Literal["login"] = "login"
+    username: str = ""
+    password: Secret = SecretStr("")
+    url: str = ""
+
+
+class ApiCredential(_Contents):
+    credentials = ("client_secret", "api_key", "client_id")
+
+    kind: Literal["api"] = "api"
+    client_id: str = ""
+    client_secret: Secret = SecretStr("")
+    api_key: Secret = SecretStr("")
+    url: str = ""
+
+
+class Entry(_Model):
+    version: Literal[1] = 1
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str = ""
+    contents: Annotated[Union[Login, ApiCredential], Field(discriminator="kind")]
+    notes: Secret = SecretStr("")
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+    def require_complete(self):
         if not self.name.strip():
             raise InvalidEntryError("Give the entry a name.")
-        unknown = set(self.fields) - set(FIELDS_BY_KIND[self.kind])
-        if unknown:
-            raise InvalidEntryError(f"Unknown fields: {', '.join(sorted(unknown))}.")
-        if not any(self.fields.get(name) for name in CREDENTIALS_BY_KIND[self.kind]):
+        if not any(self.contents.reveal(name) for name in self.contents.credentials):
             raise InvalidEntryError("Fill in at least one credential.")
 
     def to_bytes(self) -> bytes:
-        return json.dumps({"version": ENTRY_VERSION, **asdict(self)}).encode("utf-8")
+        return self.model_dump_json().encode("utf-8")
 
     @classmethod
     def from_bytes(cls, data: bytes) -> "Entry":
-        values = json.loads(data)
-        version = values.pop("version")
-        if version != ENTRY_VERSION:
-            raise InvalidEntryError("This vault has entries from another Valhalla version. Update the app to open it.")
-        return cls(**{**values, "kind": EntryKind(values["kind"])})
+        try:
+            return cls.model_validate_json(data)
+        except ValidationError:
+            # The original error is dropped because it holds the decrypted entry.
+            raise InvalidEntryError(
+                "This vault has entries from another Valhalla version. Update the app to open it.") from None
