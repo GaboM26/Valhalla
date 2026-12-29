@@ -12,8 +12,8 @@ from PySide6.QtWidgets import (
 )
 
 from src.valhalla.app.labels import FIELD_LABELS, KIND_LABELS
+from src.valhalla.models.entry import Entry, InvalidEntryError
 from src.valhalla.vault.crypto import DamagedEntryError, VaultCryptoError
-from src.valhalla.vault.models.entry import Entry, InvalidEntryError
 from src.valhalla.vault.store import VaultStoreError
 from src.valhalla.vault.vault import Vault
 

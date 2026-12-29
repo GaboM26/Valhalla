@@ -3,7 +3,7 @@ import tempfile
 from pathlib import Path
 
 from src.valhalla.app.window import MainWindow
-from src.valhalla.vault.models.entry import ApiCredential, Entry
+from src.valhalla.models.entry import ApiCredential, Entry
 from src.valhalla.vault.store import VaultStore
 from src.valhalla.vault.vault import Vault
 
