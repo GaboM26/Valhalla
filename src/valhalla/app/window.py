@@ -53,7 +53,7 @@ class MainWindow(QStackedWidget):
             self.vault_page = None
         self.unlock_page.reset()
 
-    # Compares clock readings because a plain timer would not count time the PC spent asleep.
+    # Compares clock readings because a plain timer would not count sleep. On Windows, monotonic() does.
     def lock_if_idle(self):
         if time.monotonic() - self._last_activity >= AUTO_LOCK_SECONDS:
             self.lock()
@@ -91,6 +91,9 @@ class MainWindow(QStackedWidget):
     def eventFilter(self, watched, event):
         if event.type() in ACTIVITY_EVENTS and self.vault_page is not None:
             self.lock_if_idle()
+            # Swallows the input that caused the lock, which could be a click on "Yes, delete".
+            if self.vault_page is None:
+                return True
             self._last_activity = time.monotonic()
         return super().eventFilter(watched, event)
 

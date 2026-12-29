@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths
-from PySide6.QtWidgets import QApplication, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
 from src.valhalla.app import smoke_test
 from src.valhalla.app.single_instance import SingleInstance
@@ -43,8 +43,11 @@ def main() -> int:
     if ON_WINDOWS:
         let_running_copy_take_focus()
     if not instance.claim():
-        instance.signal_running_copy()
-        return 0
+        if instance.signal_running_copy():
+            return 0
+        QMessageBox.warning(None, "Valhalla", "Valhalla is already running but isn't responding. "
+                                              "Close it in Task Manager and try again.")
+        return 1
 
     app.setQuitOnLastWindowClosed(not QSystemTrayIcon.isSystemTrayAvailable())
     window = MainWindow(VaultStore(arguments.vault))
