@@ -7,8 +7,8 @@ from contextlib import closing
 from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
+from src.valhalla.models.entry import ApiCredential, Entry, InvalidEntryError, Login
 from src.valhalla.vault.crypto import DamagedEntryError, UnlockError, WeakMasterPasswordError
-from src.valhalla.vault.models.entry import ApiCredential, Entry, InvalidEntryError, Login
 from src.valhalla.vault.store import VaultChangedError, VaultStore, VaultStoreError, _database_uri
 from src.valhalla.vault.vault import Vault
 

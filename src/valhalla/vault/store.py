@@ -5,7 +5,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path, PurePath
 from typing import Callable, Dict, Optional, Tuple
 
-from src.valhalla.vault.models.header import KdfParams, VaultHeader
+from src.valhalla.models.header import KdfParams, VaultHeader
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS vault (

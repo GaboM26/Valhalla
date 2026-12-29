@@ -24,7 +24,7 @@ from src.valhalla.app.dialogs import (
     run_dialog,
 )
 from src.valhalla.app.labels import FIELD_LABELS, KIND_LABELS
-from src.valhalla.vault.models.entry import ApiCredential, Entry, Login
+from src.valhalla.models.entry import ApiCredential, Entry, Login
 from src.valhalla.vault.store import VaultStore
 from src.valhalla.vault.vault import Vault
 

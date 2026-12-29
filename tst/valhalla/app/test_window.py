@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QLineE
 
 from src.valhalla.app.dialogs import ChangeMasterPasswordDialog, EntryDialog
 from src.valhalla.app.window import MainWindow
-from src.valhalla.vault.models.entry import ApiCredential, Entry, Login
+from src.valhalla.models.entry import ApiCredential, Entry, Login
 from src.valhalla.vault.store import VaultStore, VaultStoreError
 from src.valhalla.vault.vault import Vault
 

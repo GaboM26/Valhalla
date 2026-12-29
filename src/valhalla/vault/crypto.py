@@ -7,7 +7,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
-from src.valhalla.vault.models.header import KdfParams, VaultHeader
+from src.valhalla.models.header import KdfParams, VaultHeader
 
 FORMAT_VERSION = 1
 KEY_BYTES = 32
