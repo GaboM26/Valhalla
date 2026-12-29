@@ -8,6 +8,7 @@ from PySide6.QtCore import QDir, QLockFile, QObject, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 CONNECT_ATTEMPTS = 10
+CONNECT_TIMEOUT_MS = 500
 CONNECT_RETRY_SECONDS = 0.2
 
 
@@ -39,7 +40,7 @@ class SingleInstance(QObject):
         for _ in range(CONNECT_ATTEMPTS):
             socket = QLocalSocket()
             socket.connectToServer(self._name)
-            if socket.waitForConnected():
+            if socket.waitForConnected(CONNECT_TIMEOUT_MS):
                 socket.disconnectFromServer()
                 return True
             time.sleep(CONNECT_RETRY_SECONDS)

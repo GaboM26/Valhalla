@@ -241,6 +241,27 @@ class TestStayingInTheBackground(WindowTestCase):
             QTest.keyClick(window.vault_page.search, Qt.Key.Key_A)
         self.assertIsNone(window.vault_page)
 
+    def test_the_input_that_triggers_the_lock_does_nothing_else(self):
+        window = self.open_window(MAIL)
+        with self.at_seconds_from_now(AUTO_LOCK_SECONDS + 1):
+            QTest.keyClick(window.vault_page.search, Qt.Key.Key_Return)
+        self.assertIsNone(window.vault_page)
+        self.assertEqual(QApplication.clipboard().text(), "")
+        self.assertEqual(window.unlock_page.message.text(), "")
+
+    def test_waking_up_to_a_delete_prompt_does_not_delete(self):
+        window = self.open_window(MAIL)
+
+        def confirm_after_the_idle_time():
+            yes = window.vault_page.findChild(QMessageBox).button(QMessageBox.StandardButton.Yes)
+            with self.at_seconds_from_now(AUTO_LOCK_SECONDS + 1):
+                QTest.mouseClick(yes, Qt.MouseButton.LeftButton)
+
+        QTimer.singleShot(50, confirm_after_the_idle_time)
+        window.vault_page.delete_button.click()
+        self.assertIsNone(window.vault_page)
+        self.assertEqual(len(Vault.open(self.store, MASTER_PASSWORD).entries()), 1)
+
     def test_the_idle_check_locks_even_with_a_dialog_open(self):
         window = self.open_window(MAIL)
         window._idle_check.start(50)
