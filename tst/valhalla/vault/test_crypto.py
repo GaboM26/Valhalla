@@ -1,6 +1,7 @@
 import unittest
 from dataclasses import replace
 
+from src.valhalla.models.header import KdfParams, VaultHeader
 from src.valhalla.vault.crypto import (
     DamagedEntryError,
     UnlockError,
@@ -9,7 +10,6 @@ from src.valhalla.vault.crypto import (
     generate_vault_key,
     unlock,
 )
-from src.valhalla.vault.models.header import KdfParams, VaultHeader
 
 FAST_KDF = KdfParams(iterations=2, lanes=1, memory_kib=19 * 1024)
 MASTER_PASSWORD = "correct horse battery"
