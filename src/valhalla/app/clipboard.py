@@ -1,7 +1,7 @@
 from PySide6.QtCore import QMimeData, QObject, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 
-CLEAR_AFTER_SECONDS = 20
+CLEAR_AFTER_SECONDS = 120
 
 # Windows reads these to keep a value out of clipboard history, cloud sync and clipboard managers.
 WINDOWS_PRIVACY_FORMATS = (
