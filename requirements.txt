@@ -4,3 +4,4 @@ pandas
 numpy
 pyyaml
 tabulate
+cryptography>=44
