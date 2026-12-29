@@ -26,6 +26,8 @@ SCHEMA = (
 
 HEADER_COLUMN_TYPES = (str, int, int, int, int, bytes, bytes)
 
+LOCK_TIMEOUT_SECONDS = 5
+
 SealedEntries = Dict[str, bytes]
 
 
@@ -88,9 +90,9 @@ class VaultStore:
 
     def backup(self, destination):
         destination = Path(destination)
-        if destination.resolve() == self.path.resolve():
-            raise VaultStoreError("Choose a different file for the backup.")
         partial = destination.with_name(destination.name + ".partial")
+        if self.path.resolve() in (destination.resolve(), partial.resolve()):
+            raise VaultStoreError("Choose a different file for the backup.")
         try:
             # The transaction keeps other sessions from writing during the copy. SQLite itself never
             # opens the destination, because many network shares lack the locking it needs.
@@ -108,6 +110,8 @@ class VaultStore:
         try:
             with closing(_connect(self.path, mode)) as connection:
                 connection.execute("PRAGMA secure_delete = ON")
+                # In WAL mode, recent changes live in a second file that a backup would miss.
+                connection.execute("PRAGMA journal_mode = DELETE")
                 connection.execute("BEGIN IMMEDIATE")
                 try:
                     yield connection
@@ -165,7 +169,8 @@ class VaultStore:
 
 # Unlike a plain connect, mode "rw" never creates an empty file where a vault went missing.
 def _connect(path: Path, mode: str) -> sqlite3.Connection:
-    return sqlite3.connect(_database_uri(path.absolute(), mode), uri=True, isolation_level=None)
+    return sqlite3.connect(_database_uri(path.absolute(), mode), uri=True, isolation_level=None,
+                           timeout=LOCK_TIMEOUT_SECONDS)
 
 
 def _database_uri(absolute_path: PurePath, mode: str) -> str:

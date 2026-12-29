@@ -206,6 +206,26 @@ class TestStore(VaultTestCase):
     def test_backup_refuses_the_vault_itself(self):
         with self.assertRaises(VaultStoreError):
             self.vault.backup(self.path)
+        partial = self.path.with_name("copy.db.partial")
+        self.path.rename(partial)
+        with self.assertRaises(VaultStoreError):
+            VaultStore(partial).backup(partial.with_name("copy.db"))
+        self.assertTrue(partial.exists())
+
+    def test_backup_is_never_missing_changes_held_in_a_wal_file(self):
+        destination = self.path.with_name("backup.db")
+        self.vault.backup(destination)
+        good_backup = destination.read_bytes()
+        with patch("src.valhalla.vault.store.LOCK_TIMEOUT_SECONDS", 0.1), \
+                closing(sqlite3.connect(self.path)) as other_program:
+            other_program.execute("PRAGMA journal_mode = WAL")
+            other_program.execute("SELECT * FROM entries").fetchall()
+            with self.assertRaises(VaultStoreError):
+                self.vault.backup(destination)
+        self.assertEqual(destination.read_bytes(), good_backup)
+        self.vault.save(LOGIN)
+        self.vault.backup(destination)
+        self.assertEqual(len(Vault.open(VaultStore(destination), MASTER_PASSWORD).entries()), 1)
 
 
 class TestEntry(unittest.TestCase):
