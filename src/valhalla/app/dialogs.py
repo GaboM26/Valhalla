@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
 )
 
-from src.valhalla.app.labels import FIELD_LABELS, KIND_LABELS
 from src.valhalla.models.entry import Entry, InvalidEntryError
 from src.valhalla.vault.crypto import DamagedEntryError, VaultCryptoError
 from src.valhalla.vault.store import VaultStoreError
@@ -70,7 +69,7 @@ class FormDialog(QDialog):
 class EntryDialog(FormDialog):
 
     def __init__(self, vault: Vault, entry: Entry, parent=None):
-        super().__init__(KIND_LABELS[entry.contents.kind], parent)
+        super().__init__(entry.contents.label, parent)
         self._vault = vault
         self._entry = entry
         self.name = QLineEdit(entry.name)
@@ -79,7 +78,7 @@ class EntryDialog(FormDialog):
         for field in entry.contents.field_names():
             self.inputs[field] = password_input() if entry.contents.is_secret(field) else QLineEdit()
             self.inputs[field].setText(entry.contents.reveal(field))
-            self.form.addRow(FIELD_LABELS[field], self.inputs[field])
+            self.form.addRow(entry.contents.field_label(field), self.inputs[field])
         show_secrets = QCheckBox("Show secrets")
         show_secrets.toggled.connect(self._show_secrets)
         self.form.addRow(show_secrets)
