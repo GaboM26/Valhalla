@@ -1,0 +1,253 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QLineEdit, QMessageBox
+
+from src.valhalla.app.dialogs import ChangeMasterPasswordDialog, EntryDialog
+from src.valhalla.app.window import MainWindow
+from src.valhalla.models.entry import ApiCredential, Entry, Login
+from src.valhalla.vault.store import VaultStore, VaultStoreError
+from src.valhalla.vault.vault import Vault
+
+MASTER_PASSWORD = "correct horse battery"
+MAIL = Entry(name="Mail", contents=Login(username="gabo", password="mail-secret"), notes="recovery-code")
+BILLING = Entry(name="Billing", contents=ApiCredential(client_id="abc", client_secret="billing-secret"))
+
+app = QApplication.instance() or QApplication([])
+
+
+class WindowTestCase(unittest.TestCase):
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.store = VaultStore(Path(folder.name) / "vault.db")
+        QApplication.clipboard().clear()
+
+    def open_window(self, *entries) -> MainWindow:
+        return self.open_window_on(Vault.create(self.store, MASTER_PASSWORD), *entries)
+
+    def open_window_on(self, vault, *entries) -> MainWindow:
+        for entry in entries:
+            vault.save(entry)
+        window = MainWindow(self.store)
+        window.show()
+        self.addCleanup(window.close)
+        self.submit(window, MASTER_PASSWORD)
+        return window
+
+    @staticmethod
+    def submit(window, password, confirmation=""):
+        window.unlock_page.password.setText(password)
+        window.unlock_page.confirmation.setText(confirmation)
+        QTest.keyClick(window.unlock_page.password, Qt.Key.Key_Return)
+
+
+class TestUnlocking(WindowTestCase):
+
+    def test_first_run_creates_a_vault_only_when_passwords_match(self):
+        window = MainWindow(self.store)
+        self.submit(window, MASTER_PASSWORD, "different")
+        self.assertIsNone(self.store.load_header())
+        self.submit(window, MASTER_PASSWORD, MASTER_PASSWORD)
+        self.assertIsNotNone(window.vault_page)
+
+    def test_wrong_password_stays_locked(self):
+        Vault.create(self.store, MASTER_PASSWORD)
+        window = MainWindow(self.store)
+        self.submit(window, "wrong password")
+        self.assertIsNone(window.vault_page)
+        self.assertIn("Wrong master password", window.unlock_page.message.text())
+
+    def test_an_unreadable_file_blocks_creation(self):
+        self.store.path.write_bytes(b"not a database" * 100)
+        window = MainWindow(self.store)
+        self.submit(window, MASTER_PASSWORD, MASTER_PASSWORD)
+        self.assertIsNone(window.vault_page)
+        self.assertEqual(self.store.path.read_bytes(), b"not a database" * 100)
+
+    def test_locking_clears_the_window(self):
+        window = self.open_window(MAIL)
+        window.vault_page.lock_requested.emit()
+        self.assertIsNone(window.vault_page)
+        self.assertIs(window.currentWidget(), window.unlock_page)
+        self.assertEqual(window.unlock_page.password.text(), "")
+
+    def test_unlocking_works_again_after_a_temporary_file_error(self):
+        window = self.open_window(MAIL)
+        with patch.object(VaultStore, "load_header", side_effect=VaultStoreError("database is locked")):
+            window.lock()
+        self.assertIn("database is locked", window.unlock_page.message.text())
+        self.submit(window, MASTER_PASSWORD)
+        self.assertIsNotNone(window.vault_page)
+
+    def test_locking_closes_an_edited_dialog_without_asking(self):
+        window = self.open_window(MAIL)
+
+        def type_then_lock():
+            window.vault_page.findChild(EntryDialog).name.setText("Half typed")
+            window.lock()
+
+        QTimer.singleShot(50, type_then_lock)
+        window.vault_page.edit_button.click()
+        self.assertIsNone(window.vault_page)
+        self.assertEqual(Vault.open(self.store, MASTER_PASSWORD).entries()[0].name, "Mail")
+
+    def test_locking_during_a_backup_prompt_writes_nothing(self):
+        window = self.open_window(MAIL)
+        destination = self.store.path.with_name("backup.db")
+
+        def lock_then_choose(*_):
+            window.lock()
+            QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            return str(destination), ""
+
+        with patch.object(QFileDialog, "getSaveFileName", side_effect=lock_then_choose):
+            window.vault_page._back_up()
+        self.assertFalse(destination.exists())
+
+
+class TestBrowsing(WindowTestCase):
+
+    def test_search_then_enter_copies_the_secret(self):
+        page = self.open_window(MAIL, BILLING).vault_page
+        QTest.keyClicks(page.search, "mail")
+        QTest.keyClick(page.search, Qt.Key.Key_Return)
+        self.assertEqual(QApplication.clipboard().text(), "mail-secret")
+
+    def test_enter_prefers_the_secret_over_the_client_id(self):
+        page = self.open_window(BILLING).vault_page
+        QTest.keyClick(page.search, Qt.Key.Key_Return)
+        self.assertEqual(QApplication.clipboard().text(), "billing-secret")
+
+    def test_arrow_keys_move_the_selection_from_the_search_box(self):
+        page = self.open_window(MAIL, BILLING).vault_page
+        self.assertEqual(page.selected_entry().name, "Billing")
+        QTest.keyClick(page.search, Qt.Key.Key_Down)
+        self.assertEqual(page.selected_entry().name, "Mail")
+
+    def test_search_matches_visible_fields_but_never_secrets(self):
+        page = self.open_window(MAIL, BILLING).vault_page
+        page.search.setText("gabo")
+        self.assertEqual(page.list.count(), 1)
+        page.search.setText("mail-secret")
+        self.assertEqual(page.list.count(), 0)
+
+    def test_secrets_are_not_shown(self):
+        window = self.open_window(MAIL)
+        shown = " ".join(label.text() for label in window.findChildren(QLabel))
+        self.assertIn("gabo", shown)
+        self.assertNotIn("mail-secret", shown)
+        self.assertNotIn("recovery-code", shown)
+
+    def test_enter_without_a_match_copies_nothing(self):
+        page = self.open_window(MAIL).vault_page
+        page.search.setText("nothing like this")
+        QTest.keyClick(page.search, Qt.Key.Key_Return)
+        self.assertEqual(QApplication.clipboard().text(), "")
+
+    def test_delete_needs_confirmation(self):
+        page = self.open_window(MAIL).vault_page
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.No):
+            page.delete_button.click()
+        self.assertEqual(page.list.count(), 1)
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Yes):
+            page.delete_button.click()
+        self.assertEqual(page.list.count(), 0)
+
+
+class TestDialogs(WindowTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.vault = Vault.create(self.store, MASTER_PASSWORD)
+
+    def test_adding_api_credentials(self):
+        dialog = EntryDialog(self.vault, Entry(contents=ApiCredential()))
+        dialog.name.setText("Billing")
+        dialog.inputs["api_key"].setText("key")
+        dialog.accept()
+        self.assertEqual(self.vault.entries()[0].contents, ApiCredential(api_key="key"))
+
+    def test_editing_notes_survives_reopening(self):
+        dialog = EntryDialog(self.vault, self.vault.save(MAIL))
+        dialog.notes.setPlainText("new-code")
+        dialog.accept()
+        reopened = Vault.open(self.store, MASTER_PASSWORD).entries()[0]
+        self.assertEqual(reopened.notes.get_secret_value(), "new-code")
+        self.assertEqual(reopened.contents, MAIL.contents)
+
+    def test_an_invalid_entry_keeps_the_dialog_open(self):
+        dialog = EntryDialog(self.vault, Entry(contents=Login()))
+        dialog.show()
+        dialog.accept()
+        self.assertTrue(dialog.isVisible())
+        self.assertNotEqual(dialog.error.text(), "")
+        self.assertEqual(self.vault.entries(), [])
+
+    def test_closing_asks_before_discarding_changes(self):
+        dialog = EntryDialog(self.vault, MAIL)
+        dialog.show()
+        dialog.name.setText("Changed")
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.No):
+            dialog.reject()
+        self.assertTrue(dialog.isVisible())
+        dialog.name.setText("Mail")
+        dialog.reject()
+        self.assertFalse(dialog.isVisible())
+
+    def test_closed_dialogs_do_not_keep_secrets_alive(self):
+        window = self.open_window_on(self.vault, MAIL)
+        QTimer.singleShot(50, lambda: window.vault_page.findChild(EntryDialog).reject())
+        window.vault_page.edit_button.click()
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.assertEqual(window.vault_page.findChildren(QDialog), [])
+
+    def test_secret_inputs_are_masked(self):
+        dialog = EntryDialog(self.vault, MAIL)
+        self.assertEqual(dialog.inputs["password"].echoMode(), QLineEdit.EchoMode.Password)
+
+    def test_changing_the_master_password(self):
+        dialog = ChangeMasterPasswordDialog(self.vault)
+        dialog.current.setText(MASTER_PASSWORD)
+        dialog.new.setText("a brand new password")
+        dialog.confirmation.setText("a typo")
+        dialog.accept()
+        Vault.open(self.store, MASTER_PASSWORD)
+        dialog.confirmation.setText("a brand new password")
+        dialog.accept()
+        Vault.open(self.store, "a brand new password")
+
+
+class TestClipboard(WindowTestCase):
+
+    def test_clearing_removes_only_the_copied_message(self):
+        page = self.open_window(MAIL).vault_page
+        page.copy_field("password")
+        page._clipboard.clear()
+        self.assertEqual(page.message.text(), "")
+        page.copy_field("password")
+        page.message.setText("The backup failed.")
+        page._clipboard.clear()
+        self.assertEqual(page.message.text(), "The backup failed.")
+
+    def test_clears_only_what_it_copied(self):
+        clipboard = self.open_window()._clipboard
+        clipboard.copy("secret")
+        clipboard.clear()
+        self.assertEqual(QApplication.clipboard().text(), "")
+        clipboard.copy("secret")
+        QApplication.clipboard().setText("something else")
+        clipboard.clear()
+        self.assertEqual(QApplication.clipboard().text(), "something else")
+
+
+if __name__ == "__main__":
+    unittest.main()
