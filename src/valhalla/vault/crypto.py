@@ -2,11 +2,12 @@ import json
 import os
 import unicodedata
 import uuid
-from dataclasses import dataclass
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
+
+from src.valhalla.models.header import KdfParams, VaultHeader
 
 FORMAT_VERSION = 1
 KEY_BYTES = 32
@@ -41,29 +42,8 @@ class DamagedEntryError(VaultCryptoError):
         self.entry_id = entry_id
 
 
-@dataclass(frozen=True)
-class KdfParams:
-    iterations: int
-    lanes: int
-    memory_kib: int
-
-    def is_acceptable(self) -> bool:
-        return (2 <= self.iterations <= 10
-                and 1 <= self.lanes <= 16
-                and 19 * 1024 <= self.memory_kib <= 256 * 1024)
-
-
 # RFC 9106, second recommended option.
 DEFAULT_KDF_PARAMS = KdfParams(iterations=3, lanes=4, memory_kib=64 * 1024)
-
-
-@dataclass(frozen=True)
-class VaultHeader:
-    vault_id: str
-    format_version: int
-    kdf: KdfParams
-    salt: bytes
-    wrapped_key: bytes
 
 
 class VaultKey:

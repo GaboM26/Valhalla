@@ -1,12 +1,11 @@
 import unittest
 from dataclasses import replace
 
+from src.valhalla.models.header import KdfParams, VaultHeader
 from src.valhalla.vault.crypto import (
     DamagedEntryError,
-    KdfParams,
     UnlockError,
     UnsupportedVaultError,
-    VaultHeader,
     WeakMasterPasswordError,
     generate_vault_key,
     unlock,
