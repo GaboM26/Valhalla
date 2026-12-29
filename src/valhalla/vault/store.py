@@ -1,7 +1,7 @@
 import os
 import sqlite3
 from contextlib import closing, contextmanager
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Callable, Dict, Optional, Tuple
 
 from src.valhalla.vault.crypto import KdfParams, VaultHeader
@@ -163,7 +163,15 @@ class VaultStore:
 
 # Unlike a plain connect, mode "rw" never creates an empty file where a vault went missing.
 def _connect(path: Path, mode: str) -> sqlite3.Connection:
-    return sqlite3.connect(f"{path.absolute().as_uri()}?mode={mode}", uri=True, isolation_level=None)
+    return sqlite3.connect(_database_uri(path.absolute(), mode), uri=True, isolation_level=None)
+
+
+def _database_uri(absolute_path: PurePath, mode: str) -> str:
+    uri = absolute_path.as_uri()
+    # SQLite refuses a host name in the URI, so \\host\share has to become part of the path.
+    if not uri.startswith("file:///"):
+        uri = uri.replace("file://", "file:////", 1)
+    return f"{uri}?mode={mode}"
 
 
 def _remove_quietly(path: Path):
