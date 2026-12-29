@@ -78,9 +78,17 @@ class TestVault(VaultTestCase):
         self.assertEqual(vault.damaged_entry_ids, [])
 
     def test_refuses_to_open_entries_from_another_version(self):
-        self.vault.save(LOGIN.model_copy(update={"version": 2}))
+        newer = json.dumps({**json.loads(LOGIN.to_bytes()), "version": 2}).encode()
+        with patch.object(Entry, "to_bytes", return_value=newer), patch.object(Entry, "from_bytes"):
+            self.vault.save(LOGIN)
         with self.assertRaises(InvalidEntryError):
             Vault.open(self.store, MASTER_PASSWORD)
+
+    def test_never_stores_an_entry_it_could_not_read_back(self):
+        self.vault.save(LOGIN)
+        with self.assertRaises(InvalidEntryError):
+            self.vault.save(API.model_copy(update={"created_at": "not a date"}))
+        self.assertEqual(len(Vault.open(self.store, MASTER_PASSWORD).entries()), 1)
 
     def test_creating_never_overwrites_a_vault(self):
         self.vault.save(LOGIN)
@@ -257,11 +265,13 @@ class TestEntry(unittest.TestCase):
             with self.subTest(changes), self.assertRaises(InvalidEntryError) as raised:
                 Entry.from_bytes(json.dumps({**stored, **changes}).encode())
             self.assertNotIn("do-not-leak", "".join(traceback.format_exception(None, raised.exception, None)))
+            self.assertIsNone(raised.exception.__context__)
 
     def test_printing_an_entry_hides_its_secrets(self):
         for text in (repr(LOGIN), str(LOGIN), str(LOGIN.model_dump())):
             self.assertNotIn("14-characters!", text)
             self.assertNotIn("recovery", text)
+        self.assertNotIn("gabo", repr(LOGIN))
 
 
 if __name__ == "__main__":

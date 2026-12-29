@@ -40,7 +40,10 @@ class Vault:
         entry.require_complete()
         now = datetime.now(timezone.utc).replace(microsecond=0)
         saved = entry.model_copy(update={"created_at": entry.created_at or now, "updated_at": now})
-        self._store.save_entry(self._header.vault_id, saved.id, self._key.encrypt_entry(saved.id, saved.to_bytes()))
+        data = saved.to_bytes()
+        # One unreadable entry would stop the whole vault from opening.
+        Entry.from_bytes(data)
+        self._store.save_entry(self._header.vault_id, saved.id, self._key.encrypt_entry(saved.id, data))
         self._entries[saved.id] = saved
         self._forget_damage(saved.id)
         return saved
