@@ -1,4 +1,3 @@
-from dataclasses import replace
 from datetime import datetime, timezone
 from typing import List
 
@@ -38,9 +37,9 @@ class Vault:
         return sorted(self._entries.values(), key=lambda entry: entry.name.casefold())
 
     def save(self, entry: Entry) -> Entry:
-        entry.validate()
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        saved = replace(entry, created_at=entry.created_at or now, updated_at=now)
+        entry.require_complete()
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        saved = entry.model_copy(update={"created_at": entry.created_at or now, "updated_at": now})
         self._store.save_entry(self._header.vault_id, saved.id, self._key.encrypt_entry(saved.id, saved.to_bytes()))
         self._entries[saved.id] = saved
         self._forget_damage(saved.id)

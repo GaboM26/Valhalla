@@ -24,7 +24,7 @@ from src.valhalla.app.dialogs import (
     run_dialog,
 )
 from src.valhalla.app.labels import FIELD_LABELS, KIND_LABELS
-from src.valhalla.vault.entry import CREDENTIALS_BY_KIND, FIELDS_BY_KIND, SECRET_FIELDS, Entry, EntryKind
+from src.valhalla.vault.entry import ApiCredential, Entry, Login
 from src.valhalla.vault.store import VaultStore
 from src.valhalla.vault.vault import Vault
 
@@ -130,8 +130,9 @@ class VaultPage(QWidget):
 
     def _build_actions(self) -> QHBoxLayout:
         add_menu = QMenu(self)
-        for kind in EntryKind:
-            add_menu.addAction(KIND_LABELS[kind], lambda kind=kind: self._open_entry(Entry(kind, "")))
+        for contents in (Login(), ApiCredential()):
+            add_menu.addAction(KIND_LABELS[contents.kind],
+                               lambda contents=contents: self._open_entry(Entry(contents=contents)))
         more_menu = QMenu(self)
         more_menu.addAction("Change master password…", self._change_master_password)
         more_menu.addAction("Back up…", self._back_up)
@@ -176,10 +177,10 @@ class VaultPage(QWidget):
     def copy_main_secret(self, *_):
         entry = self.selected_entry()
         if entry:
-            self.copy_field(next(name for name in CREDENTIALS_BY_KIND[entry.kind] if entry.fields.get(name)))
+            self.copy_field(next(name for name in entry.contents.credentials if entry.contents.reveal(name)))
 
     def copy_field(self, field: str):
-        self._clipboard.copy(self.selected_entry().fields[field])
+        self._clipboard.copy(self.selected_entry().contents.reveal(field))
         self._copied_message = f"{FIELD_LABELS[field]} copied. Clears in {CLEAR_AFTER_SECONDS} seconds."
         self.message.setText(self._copied_message)
 
@@ -189,7 +190,9 @@ class VaultPage(QWidget):
 
     @staticmethod
     def _visible_fields(entry: Entry) -> dict:
-        return {name: value for name, value in entry.fields.items() if name not in SECRET_FIELDS}
+        contents = entry.contents
+        return {name: contents.reveal(name) for name in contents.field_names()
+                if not contents.is_secret(name) and contents.reveal(name)}
 
     def _show_selected(self, *_):
         entry = self.selected_entry()
@@ -205,11 +208,11 @@ class VaultPage(QWidget):
             return
         lines = [f"{FIELD_LABELS[name]}: {value}" for name, value in self._visible_fields(entry).items()]
         # Notes often hold recovery codes, so they are only shown on request.
-        if entry.notes:
+        if entry.notes.get_secret_value():
             lines.append("Has notes. Choose Edit to read them.")
         self.details.setText("\n".join(lines))
-        for field in FIELDS_BY_KIND[entry.kind]:
-            if entry.fields.get(field):
+        for field in entry.contents.field_names():
+            if entry.contents.reveal(field):
                 button = QPushButton(FIELD_LABELS[field])
                 button.clicked.connect(lambda _=False, field=field: self.copy_field(field))
                 self.copy_buttons.addWidget(button)

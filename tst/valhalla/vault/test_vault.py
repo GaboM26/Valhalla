@@ -1,20 +1,21 @@
+import json
 import sqlite3
 import tempfile
+import traceback
 import unittest
 from contextlib import closing
-from dataclasses import replace
 from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
 from src.valhalla.vault.crypto import DamagedEntryError, UnlockError, WeakMasterPasswordError
-from src.valhalla.vault.entry import Entry, EntryKind, InvalidEntryError
+from src.valhalla.vault.entry import ApiCredential, Entry, InvalidEntryError, Login
 from src.valhalla.vault.store import VaultChangedError, VaultStore, VaultStoreError, _database_uri
 from src.valhalla.vault.vault import Vault
 
 MASTER_PASSWORD = "correct horse battery"
 NEW_PASSWORD = "a brand new password"
-LOGIN = Entry(EntryKind.LOGIN, "Mail", {"username": "gabo", "password": "14-characters!"}, notes="recovery codes")
-API = Entry(EntryKind.API, "billing", {"client_id": "abc", "client_secret": "--help", "api_key": "k" * 500})
+LOGIN = Entry(name="Mail", contents=Login(username="gabo", password="14-characters!"), notes="recovery codes")
+API = Entry(name="billing", contents=ApiCredential(client_id="abc", client_secret="--help", api_key="k" * 500))
 
 
 class VaultTestCase(unittest.TestCase):
@@ -40,7 +41,7 @@ class TestVault(VaultTestCase):
 
     def test_saving_again_updates_in_place(self):
         saved = self.vault.save(LOGIN)
-        self.vault.save(replace(saved, name="Work mail"))
+        self.vault.save(saved.model_copy(update={"name": "Work mail"}))
         entries = Vault.open(self.store, MASTER_PASSWORD).entries()
         self.assertEqual([entry.name for entry in entries], ["Work mail"])
         self.assertEqual(entries[0].created_at, saved.created_at)
@@ -77,8 +78,7 @@ class TestVault(VaultTestCase):
         self.assertEqual(vault.damaged_entry_ids, [])
 
     def test_refuses_to_open_entries_from_another_version(self):
-        with patch("src.valhalla.vault.entry.ENTRY_VERSION", 2):
-            self.vault.save(LOGIN)
+        self.vault.save(LOGIN.model_copy(update={"version": 2}))
         with self.assertRaises(InvalidEntryError):
             Vault.open(self.store, MASTER_PASSWORD)
 
@@ -195,7 +195,7 @@ class TestStore(VaultTestCase):
             return connection
 
         with patch("sqlite3.connect", connect_with_full_disk), self.assertRaisesRegex(VaultStoreError, "full"):
-            self.vault.save(Entry(EntryKind.LOGIN, "Big", {"password": "x" * 100_000}))
+            self.vault.save(Entry(name="Big", contents=Login(password="x" * 100_000)))
         self.assertEqual(len(Vault.open(self.store, MASTER_PASSWORD).entries()), 1)
 
     def test_windows_paths_become_uris_sqlite_accepts(self):
@@ -232,17 +232,36 @@ class TestEntry(unittest.TestCase):
 
     def test_rejects_incomplete_entries(self):
         for entry in (
-            Entry(EntryKind.LOGIN, " ", {"password": "x"}),
-            Entry(EntryKind.LOGIN, "Mail", {"username": "gabo"}),
-            Entry(EntryKind.API, "Billing", {"url": "https://example.com"}),
-            Entry(EntryKind.API, "Billing", {"password": "x", "api_key": "y"}),
+            Entry(name=" ", contents=Login(password="x")),
+            Entry(name="Mail", contents=Login(username="gabo")),
+            Entry(name="Billing", contents=ApiCredential(url="https://example.com")),
         ):
             with self.subTest(entry), self.assertRaises(InvalidEntryError):
-                entry.validate()
+                entry.require_complete()
+
+    def test_the_stored_format_does_not_change_by_accident(self):
+        self.assertEqual(json.loads(LOGIN.to_bytes()), {
+            "version": 1, "id": LOGIN.id, "name": "Mail", "notes": "recovery codes",
+            "contents": {"kind": "login", "username": "gabo", "password": "14-characters!", "url": ""},
+            "created_at": None, "updated_at": None,
+        })
+
+    def test_refuses_data_of_the_wrong_shape_without_leaking_it(self):
+        stored = json.loads(API.to_bytes())
+        for changes in (
+            {"contents": {**stored["contents"], "password": "do-not-leak"}},
+            {"contents": {**stored["contents"], "kind": "do-not-leak"}},
+            {"contents": {**stored["contents"], "api_key": ["do-not-leak"]}},
+            {"added_later": "do-not-leak"},
+        ):
+            with self.subTest(changes), self.assertRaises(InvalidEntryError) as raised:
+                Entry.from_bytes(json.dumps({**stored, **changes}).encode())
+            self.assertNotIn("do-not-leak", "".join(traceback.format_exception(None, raised.exception, None)))
 
     def test_printing_an_entry_hides_its_secrets(self):
-        self.assertNotIn("14-characters!", repr(LOGIN))
-        self.assertNotIn("recovery", repr(LOGIN))
+        for text in (repr(LOGIN), str(LOGIN), str(LOGIN.model_dump())):
+            self.assertNotIn("14-characters!", text)
+            self.assertNotIn("recovery", text)
 
 
 if __name__ == "__main__":

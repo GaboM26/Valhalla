@@ -1,5 +1,4 @@
-from dataclasses import replace
-
+from pydantic import SecretStr
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -14,7 +13,7 @@ from PySide6.QtWidgets import (
 
 from src.valhalla.app.labels import FIELD_LABELS, KIND_LABELS
 from src.valhalla.vault.crypto import DamagedEntryError, VaultCryptoError
-from src.valhalla.vault.entry import FIELDS_BY_KIND, SECRET_FIELDS, Entry, InvalidEntryError
+from src.valhalla.vault.entry import Entry, InvalidEntryError
 from src.valhalla.vault.store import VaultStoreError
 from src.valhalla.vault.vault import Vault
 
@@ -71,20 +70,20 @@ class FormDialog(QDialog):
 class EntryDialog(FormDialog):
 
     def __init__(self, vault: Vault, entry: Entry, parent=None):
-        super().__init__(KIND_LABELS[entry.kind], parent)
+        super().__init__(KIND_LABELS[entry.contents.kind], parent)
         self._vault = vault
         self._entry = entry
         self.name = QLineEdit(entry.name)
         self.form.addRow("Name", self.name)
         self.inputs = {}
-        for field in FIELDS_BY_KIND[entry.kind]:
-            self.inputs[field] = password_input() if field in SECRET_FIELDS else QLineEdit()
-            self.inputs[field].setText(entry.fields.get(field, ""))
+        for field in entry.contents.field_names():
+            self.inputs[field] = password_input() if entry.contents.is_secret(field) else QLineEdit()
+            self.inputs[field].setText(entry.contents.reveal(field))
             self.form.addRow(FIELD_LABELS[field], self.inputs[field])
         show_secrets = QCheckBox("Show secrets")
         show_secrets.toggled.connect(self._show_secrets)
         self.form.addRow(show_secrets)
-        self.notes = QPlainTextEdit(entry.notes)
+        self.notes = QPlainTextEdit(entry.notes.get_secret_value())
         self.form.addRow("Notes", self.notes)
         self.add_footer()
         self._unchanged = self._edited_entry()
@@ -97,13 +96,15 @@ class EntryDialog(FormDialog):
         self._entry = self._vault.save(self._edited_entry())
 
     def _edited_entry(self) -> Entry:
-        fields = {field: widget.text() for field, widget in self.inputs.items() if widget.text()}
-        return replace(self._entry, name=self.name.text().strip(), fields=fields, notes=self.notes.toPlainText())
+        contents = type(self._entry.contents)(**{field: widget.text() for field, widget in self.inputs.items()})
+        return self._entry.model_copy(update={"name": self.name.text().strip(), "contents": contents,
+                                              "notes": SecretStr(self.notes.toPlainText())})
 
     def _show_secrets(self, visible: bool):
         mode = QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password
-        for field in SECRET_FIELDS & self.inputs.keys():
-            self.inputs[field].setEchoMode(mode)
+        for field, widget in self.inputs.items():
+            if self._entry.contents.is_secret(field):
+                widget.setEchoMode(mode)
 
 
 class ChangeMasterPasswordDialog(FormDialog):
