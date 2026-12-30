@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "2.0.0"
+  #define AppVersion "0.0.0"
 #endif
 
 [Setup]
@@ -44,6 +44,7 @@ Name: "{autodesktop}\Valhalla"; Filename: "{app}\Valhalla.exe"; Tasks: desktopic
 
 [Run]
 Filename: "{app}\Valhalla.exe"; Description: "Start Valhalla"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\Valhalla.exe"; Flags: nowait runasoriginaluser; Check: StartedByValhalla
 
 [Code]
 var
@@ -78,6 +79,28 @@ begin
   except
     Result := False;
   end;
+end;
+
+// src/valhalla/app/windows_installer.py passes this when the user updates from the app.
+function StartedByValhalla: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
+
+// Tells the app that the admin prompt was accepted, so it can quit.
+function InitializeSetup: Boolean;
+begin
+  CreateMutex('ValhallaSetupStarted');
+  Result := True;
+end;
+
+procedure GiveValhallaTimeToQuit;
+var
+  Attempt: Integer;
+begin
+  for Attempt := 1 to 20 do
+    if not ValhallaIsClosed then
+      Sleep(500);
 end;
 
 function UserWantsToRetry: Boolean;
@@ -168,6 +191,8 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  if StartedByValhalla then
+    GiveValhallaTimeToQuit;
   while not ValhallaIsClosed do
     if not UserWantsToRetry then
     begin
