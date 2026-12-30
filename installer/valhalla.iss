@@ -42,21 +42,13 @@ Source: "..\dist\Valhalla\*"; DestDir: "{app}"; Flags: ignoreversion recursesubd
 Name: "{autoprograms}\Valhalla"; Filename: "{app}\Valhalla.exe"
 Name: "{autodesktop}\Valhalla"; Filename: "{app}\Valhalla.exe"; Tasks: desktopicon
 
-; A folder moved here by hand can be writable without admin rights, and the uninstaller runs from it as admin.
 [Run]
-Filename: "{sys}\icacls.exe"; Parameters: """{app}"" /setowner *S-1-5-32-544 /T /C /Q"; Flags: runhidden; Check: IsInDefaultFolder
-Filename: "{sys}\icacls.exe"; Parameters: """{app}"" /reset /T /C /Q"; Flags: runhidden; Check: IsInDefaultFolder
 Filename: "{app}\Valhalla.exe"; Description: "Start Valhalla"; Flags: postinstall nowait skipifsilent
 
 [Code]
 function ValhallaIsInstalled: Boolean;
 begin
   Result := FileExists(ExpandConstant('{app}\Valhalla.exe'));
-end;
-
-function IsInDefaultFolder: Boolean;
-begin
-  Result := CompareText(ExpandConstant('{app}'), ExpandConstant('{autopf}\Valhalla')) = 0;
 end;
 
 // Windows doesn't let anyone write to a program that is running.
@@ -87,9 +79,32 @@ begin
   end;
 end;
 
+procedure ChangePermissions(Arguments: String);
+var
+  ExitCode: Integer;
+begin
+  if not Exec(ExpandConstant('{sys}\icacls.exe'), ExpandConstant('"{app}" ') + Arguments, '', SW_HIDE,
+    ewWaitUntilTerminated, ExitCode) or (ExitCode <> 0) then
+    Log('Could not change folder permissions: ' + Arguments);
+end;
+
+// A folder copied here by hand can be writable without admin rights, and the uninstaller runs from it as admin.
+// Only the folder itself is changed: icacls would follow links inside it, and the files are replaced anyway.
+// A folder the user picked keeps its permissions.
+procedure LetOnlyAdminsChangeDefaultFolder;
+begin
+  if (CompareText(ExpandConstant('{app}'), ExpandConstant('{autopf}\Valhalla')) <> 0)
+    or not DirExists(ExpandConstant('{app}')) then
+    exit;
+  ChangePermissions('/setowner *S-1-5-32-544');
+  ChangePermissions('/reset');
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  if not ValhallaIsClosed then
+  if ValhallaIsClosed then
+    LetOnlyAdminsChangeDefaultFolder
+  else
     Result := 'Valhalla is still running or its files are in use. Nothing was changed.';
 end;
 

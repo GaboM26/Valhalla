@@ -23,6 +23,8 @@ Copy-Item -Recurse dist/Valhalla $default
 Set-Content "$default\Valhalla.exe" "old version"
 Set-Content "$default\_internal\stale.dll" "old library"
 icacls $default /grant "*S-1-5-32-545:(OI)(CI)F" /T /Q | Out-Null
+icacls $default /setowner $env:USERNAME /T /Q | Out-Null
+Check ((Get-Acl $default).Owner -like "*\$env:USERNAME") "folder starts out owned by a user"
 Check ((Run $setup $quiet) -eq 0) "installs over a copy extracted by hand"
 Check ((Get-FileHash "$default\Valhalla.exe").Hash -eq (Get-FileHash dist/Valhalla/Valhalla.exe).Hash) "replaces the program"
 Check (-not (Test-Path "$default\_internal\stale.dll")) "removes old libraries"
@@ -30,6 +32,7 @@ foreach ($path in $default, "$default\Valhalla.exe", "$default\unins000.exe", "$
     $writable = (Get-Acl $path).Access | Where-Object {
         $_.IdentityReference -eq "BUILTIN\Users" -and $_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::WriteData }
     Check (-not $writable) "only admins can change $path"
+    Check ((Get-Acl $path).Owner -eq "BUILTIN\Administrators") "admins own $path"
 }
 Check ((Run "$default\Valhalla.exe" "--smoke-test") -eq 0) "installed app works"
 
@@ -46,7 +49,7 @@ Stop-Process $app
 $app.WaitForExit()
 
 Check ((Run "$default\unins000.exe" $quiet) -eq 0) "uninstalls"
-Get-ChildItem -Recurse -Force $default -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "left behind: $_" }
+if (Test-Path $default) { Get-ChildItem -Recurse -Force $default | ForEach-Object { Write-Host "left behind: $_" } }
 Check (-not (Test-Path $default)) "uninstall leaves nothing behind"
 
 Check ((Run $setup ($quiet + "/DIR=`"$custom`"")) -eq 0) "installs to another folder"
