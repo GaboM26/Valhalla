@@ -14,10 +14,8 @@ DirExistsWarning=no
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; ValhallaIsClosed asks the user instead, so an entry being edited isn't lost.
+; The code below asks the user instead, so an entry being edited isn't lost.
 CloseApplications=no
-; Cancelling halfway would leave the program without its libraries.
-AllowCancelDuringInstall=no
 SetupIconFile=..\src\valhalla\app\valhalla.ico
 UninstallDisplayIcon={app}\Valhalla.exe
 WizardStyle=modern
@@ -27,16 +25,14 @@ OutputBaseFilename=Valhalla-setup
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 
-; Libraries that a new version no longer uses must not stay behind.
-[InstallDelete]
-Type: filesandordirs; Name: "{app}\_internal"; Check: ValhallaIsInstalled
-
 ; Uninstalling also removes a folder that was there before the first install, if it is empty.
 [Dirs]
 Name: "{app}"; Flags: uninsalwaysuninstall
 
+; Valhalla.exe must come last: until it is there, nobody can start a half-copied version.
 [Files]
-Source: "..\dist\Valhalla\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+Source: "..\dist\Valhalla\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs
+Source: "..\dist\Valhalla\Valhalla.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Valhalla"; Filename: "{app}\Valhalla.exe"
@@ -46,37 +42,77 @@ Name: "{autodesktop}\Valhalla"; Filename: "{app}\Valhalla.exe"; Tasks: desktopic
 Filename: "{app}\Valhalla.exe"; Description: "Start Valhalla"; Flags: postinstall nowait skipifsilent
 
 [Code]
-function ValhallaIsInstalled: Boolean;
+var
+  OldVersionIsAside: Boolean;
+
+function Program: String;
 begin
-  Result := FileExists(ExpandConstant('{app}\Valhalla.exe'));
+  Result := ExpandConstant('{app}\Valhalla.exe');
+end;
+
+function Libraries: String;
+begin
+  Result := ExpandConstant('{app}\_internal');
+end;
+
+function Aside: String;
+begin
+  Result := ExpandConstant('{app}\_previous_version');
 end;
 
 // Windows doesn't let anyone write to a program that is running.
-function CanReplaceValhalla: Boolean;
+function ValhallaIsClosed: Boolean;
 var
   Stream: TFileStream;
 begin
   Result := True;
-  if not ValhallaIsInstalled then
+  if not FileExists(Program) then
     exit;
   try
-    Stream := TFileStream.Create(ExpandConstant('{app}\Valhalla.exe'), fmOpenReadWrite);
+    Stream := TFileStream.Create(Program, fmOpenReadWrite);
     Stream.Free;
   except
     Result := False;
   end;
 end;
 
-function ValhallaIsClosed: Boolean;
+function UserWantsToRetry: Boolean;
 begin
-  Result := CanReplaceValhalla;
-  while not Result do
+  Result := SuppressibleMsgBox('Valhalla is running or its files are in use. Right-click its icon near the clock, choose Quit, then choose Retry.',
+    mbError, MB_RETRYCANCEL, IDCANCEL) = IDRETRY;
+end;
+
+procedure PutOldVersionBack;
+begin
+  if DirExists(Aside + '\_internal') then
   begin
-    if SuppressibleMsgBox('Valhalla is running or its files are in use. Right-click its icon near the clock, choose Quit, then choose Retry.',
-      mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then
-      exit;
-    Result := CanReplaceValhalla;
+    DelTree(Libraries, True, True, True);
+    RenameFile(Aside + '\_internal', Libraries);
   end;
+  if FileExists(Aside + '\Valhalla.exe') then
+  begin
+    DeleteFile(Program);
+    RenameFile(Aside + '\Valhalla.exe', Program);
+  end;
+  RemoveDir(Aside);
+end;
+
+// Fails if Valhalla was started after the check, because Windows doesn't move a folder with files in use.
+function MoveOldVersionAside: Boolean;
+begin
+  Result := True;
+  if FileExists(Program) then
+  begin
+    DelTree(Aside, True, True, True);
+    Result := CreateDir(Aside) and RenameFile(Program, Aside + '\Valhalla.exe')
+      and (not DirExists(Libraries) or RenameFile(Libraries, Aside + '\_internal'));
+    if not Result then
+      PutOldVersionBack;
+  end
+  // An earlier update was cut off, for example by a power cut. The old version is still aside.
+  else if FileExists(Aside + '\Valhalla.exe') and DirExists(Aside + '\_internal') then
+    Result := not DirExists(Libraries) or DelTree(Libraries, True, True, True);
+  OldVersionIsAside := Result;
 end;
 
 procedure ChangePermissions(Arguments: String);
@@ -102,13 +138,40 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  if ValhallaIsClosed then
-    LetOnlyAdminsChangeDefaultFolder
-  else
-    Result := 'Valhalla is still running or its files are in use. Nothing was changed.';
+  while not ValhallaIsClosed do
+    if not UserWantsToRetry then
+    begin
+      Result := 'Valhalla is still running or its files are in use. Nothing was changed.';
+      exit;
+    end;
+  LetOnlyAdminsChangeDefaultFolder;
+  if not MoveOldVersionAside then
+    Result := 'The old version could not be moved, so it was kept. Quit Valhalla and try again.';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    OldVersionIsAside := False;
+    DelTree(Aside, True, True, True);
+  end;
+end;
+
+// Also runs after an error or Cancel, once Setup has removed the files it copied.
+procedure DeinitializeSetup;
+begin
+  if OldVersionIsAside then
+    PutOldVersionBack;
 end;
 
 function InitializeUninstall: Boolean;
 begin
-  Result := ValhallaIsClosed;
+  while not ValhallaIsClosed do
+    if not UserWantsToRetry then
+    begin
+      Result := False;
+      exit;
+    end;
+  Result := True;
 end;

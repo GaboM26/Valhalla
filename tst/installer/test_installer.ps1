@@ -54,6 +54,30 @@ Check (Test-Path "$default\Valhalla.exe") "running copy is still installed"
 Stop-Process $app
 $app.WaitForExit()
 
+
+# A folder in the shortcut's place makes Setup fail after it has copied everything.
+$shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Valhalla.lnk"
+$aside = "$default\_previous_version"
+Remove-Item $shortcut
+New-Item -ItemType Directory $shortcut | Out-Null
+Set-Content "$shortcut\blocker.txt" "in the way"
+Set-Content "$default\_internal\old.txt" "old version"
+Check ((Run $setup $quiet) -ne 0) "reports a failed update"
+Check (Test-Path "$default\_internal\old.txt") "puts the old version back"
+Check ((Run "$default\Valhalla.exe" "--smoke-test") -eq 0) "old version still works"
+Check (-not (Test-Path $aside)) "failed update leaves nothing aside"
+Remove-Item -Recurse $shortcut
+
+# What a power cut halfway through copying leaves behind.
+New-Item -ItemType Directory $aside | Out-Null
+Move-Item "$default\Valhalla.exe", "$default\_internal" $aside
+New-Item -ItemType Directory "$default\_internal" | Out-Null
+Set-Content "$default\_internal\half.dll" "half copied"
+Check ((Run $setup $quiet) -eq 0) "recovers from an update that was cut off"
+Check ((Run "$default\Valhalla.exe" "--smoke-test") -eq 0) "recovered app works"
+Check (-not (Test-Path "$default\_internal\half.dll")) "removes half-copied files"
+Check (-not (Test-Path $aside)) "removes the old version when done"
+
 Check ((Run "$default\unins000.exe" $quiet) -eq 0) "uninstalls"
 if (Test-Path $default) { Get-ChildItem -Recurse -Force $default | ForEach-Object { Write-Host "left behind: $_" } }
 Check (-not (Test-Path $default)) "uninstall leaves nothing behind"
