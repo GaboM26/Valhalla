@@ -10,7 +10,7 @@ from src.valhalla.app.dialogs import SettingsDialog, run_dialog
 from src.valhalla.app.pages import UnlockPage, VaultPage
 from src.valhalla.app.settings_store import SettingsError, SettingsStore
 from src.valhalla.app.updater import Updater
-from src.valhalla.models.settings import Settings
+from src.valhalla.models.settings import HOTKEY_PREFIX, Settings
 from src.valhalla.vault.store import VaultStore
 from src.valhalla.vault.vault import Vault
 
@@ -26,14 +26,14 @@ class MainWindow(QStackedWidget):
         self.setWindowIcon(QIcon(str(ICON_PATH)))
         self.resize(420, 480)
         self._settings_store = SettingsStore(store.path)
-        settings_problem = ""
+        self._settings_problem = ""
         try:
             self.settings = self._settings_store.load()
         except SettingsError as error:
             self.settings = Settings()
-            settings_problem = str(error)
-        # Set on Windows, the only place with a hotkey. Takes the new letter and what must succeed for it to count.
-        self.replace_hotkey = None
+            self._settings_problem = str(error)
+        # Set by main.py on Windows, the only place with a hotkey.
+        self.windows_events = None
         self._clipboard = SecretClipboard(self.settings.clear_clipboard_seconds, self)
         self.updater = Updater(self)
         self.unlock_page = UnlockPage(store)
@@ -55,8 +55,8 @@ class MainWindow(QStackedWidget):
         self.tray.setContextMenu(self._tray_menu)
         self.tray.activated.connect(self._on_tray_activated)
         self.tray.show()
-        if settings_problem:
-            self.tray.showMessage("Valhalla", settings_problem)
+        if self._settings_problem:
+            self.tray.showMessage("Valhalla", self._settings_problem)
 
     def lock(self):
         self._idle_check.stop()
@@ -87,12 +87,18 @@ class MainWindow(QStackedWidget):
         def save():
             self._settings_store.save(settings)
 
-        if settings.hotkey_letter == self.settings.hotkey_letter:
-            save()
+        if settings.hotkey_letter != self.settings.hotkey_letter:
+            self.windows_events.replace_hotkey(settings.hotkey_letter, save)
         else:
-            self.replace_hotkey(settings.hotkey_letter, save)
+            save()
+            if self._hotkey_is_missing():
+                self.windows_events.register_hotkey(settings.hotkey_letter)
         self.settings = settings
-        self._clipboard.clear_after_seconds = settings.clear_clipboard_seconds
+        self._settings_problem = ""
+        self._clipboard.set_clear_after(settings.clear_clipboard_seconds)
+
+    def _hotkey_is_missing(self) -> bool:
+        return self.windows_events is not None and not self.windows_events.hotkey_registered
 
     def bring_to_front(self):
         self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
@@ -138,9 +144,12 @@ class MainWindow(QStackedWidget):
             self.bring_to_front()
 
     def _open_settings(self):
-        dialog = SettingsDialog(self.settings, self.save_settings, self.replace_hotkey is not None, self.vault_page)
+        dialog = SettingsDialog(self.settings, self.save_settings, self.windows_events is not None, self.vault_page)
         if run_dialog(dialog):
-            self.vault_page.message.setText("Settings saved.")
+            message = "Settings saved."
+            if self._hotkey_is_missing():
+                message += f" {HOTKEY_PREFIX}{self.settings.hotkey_letter} is still used by another program."
+            self.vault_page.message.setText(message)
 
     def _show_vault(self, vault: Vault):
         self.vault_page = VaultPage(vault, self._clipboard)
@@ -149,6 +158,8 @@ class MainWindow(QStackedWidget):
         self.vault_page.update_requested.connect(self.updater.update)
         # Hiding returns focus to the program the secret is for.
         self.vault_page.main_secret_copied.connect(self.hide)
+        if self._settings_problem and not self.vault_page.message.text():
+            self.vault_page.message.setText(self._settings_problem)
         self.addWidget(self.vault_page)
         self.setCurrentWidget(self.vault_page)
         self.vault_page.search.setFocus()

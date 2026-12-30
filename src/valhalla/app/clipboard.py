@@ -31,6 +31,11 @@ class SecretClipboard(QObject):
         self._copied = text
         self._timer.start(self.clear_after_seconds * 1000)
 
+    def set_clear_after(self, seconds: int):
+        self.clear_after_seconds = seconds
+        if self._timer.isActive():
+            self._timer.start(min(self._timer.remainingTime(), seconds * 1000))
+
     def clear(self):
         self._timer.stop()
         if self._copied is not None and QGuiApplication.clipboard().text() == self._copied:

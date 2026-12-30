@@ -25,11 +25,11 @@ def connect_windows_events(app: QApplication, window: MainWindow):
     events = WindowsEvents(app, int(window.winId()), window.settings.hotkey_letter, window)
     events.hotkey_pressed.connect(window.toggle)
     events.session_locked.connect(window.on_windows_locked)
-    window.replace_hotkey = events.replace_hotkey
+    window.windows_events = events
     if not events.hotkey_registered:
         window.tray.showMessage("Valhalla", f"{HOTKEY_PREFIX}{window.settings.hotkey_letter} is used by another program. "
                                            "Open Valhalla from here.")
-    if window.settings.lock_with_windows and not events.watches_session:
+    if not events.watches_session:
         window.tray.showMessage("Valhalla", "Valhalla can't tell when Windows locks. Lock it from here before you leave.")
 
 

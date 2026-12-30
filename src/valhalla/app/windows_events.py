@@ -31,9 +31,12 @@ class WindowsEvents(QObject):
         self._filter = _MessageFilter(self)
         app.installNativeEventFilter(self._filter)
         self.hotkey_id = HOTKEY_IDS[0]
-        self.hotkey_registered = _register_hotkey(self.hotkey_id, hotkey_letter)
+        self.register_hotkey(hotkey_letter)
         self.watches_session = bool(wtsapi32.WTSRegisterSessionNotification(window_handle, 0))
         app.aboutToQuit.connect(lambda: user32.UnregisterHotKey(None, self.hotkey_id))
+
+    def register_hotkey(self, letter: str):
+        self.hotkey_registered = _register_hotkey(self.hotkey_id, letter)
 
     def replace_hotkey(self, letter: str, commit: Callable[[], None]):
         """Keeps the old hotkey unless the new one is free and commit succeeds."""

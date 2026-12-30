@@ -28,7 +28,10 @@ class SettingsStore:
     def save(self, settings: Settings):
         partial = self.path.with_name(self.path.name + ".partial")
         try:
-            partial.write_text(settings.model_dump_json(indent=2), encoding="utf-8")
+            with open(partial, "w", encoding="utf-8") as file:
+                file.write(settings.model_dump_json(indent=2))
+                file.flush()
+                os.fsync(file.fileno())
             os.replace(partial, self.path)
         except OSError as error:
             raise SettingsError(f"The settings could not be saved: {error}") from error

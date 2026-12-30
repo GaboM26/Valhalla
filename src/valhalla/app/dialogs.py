@@ -152,7 +152,8 @@ class SettingsDialog(FormDialog):
         self.auto_lock = _number_input(settings.auto_lock_minutes, AUTO_LOCK_MINUTES, " min")
         self.password_again = _number_input(settings.password_again_hours, PASSWORD_AGAIN_HOURS, " h")
         self.password_again.setSpecialValueText("Off")
-        self.password_again.setToolTip("Counted from when you unlock, even while you use Valhalla.")
+        self.password_again.setToolTip(f"Up to {PASSWORD_AGAIN_HOURS[1]} hours, counted from when you unlock, "
+                                       "even while you use Valhalla.")
         self.clear_clipboard = _number_input(settings.clear_clipboard_seconds, CLEAR_CLIPBOARD_SECONDS, " s")
         self.clear_clipboard.setSingleStep(10)
         self.lock_with_windows = QCheckBox("Lock when Windows locks", checked=settings.lock_with_windows)
@@ -180,4 +181,6 @@ class SettingsDialog(FormDialog):
 
 
 def _number_input(value: int, limits: Tuple[int, int], suffix: str) -> QSpinBox:
-    return QSpinBox(minimum=limits[0], maximum=limits[1], value=value, suffix=suffix)
+    return QSpinBox(minimum=limits[0], maximum=limits[1], value=value, suffix=suffix,
+                    correctionMode=QSpinBox.CorrectionMode.CorrectToNearestValue,
+                    toolTip=f"{limits[0]} to {limits[1]}{suffix}")

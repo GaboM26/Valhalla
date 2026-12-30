@@ -8,10 +8,11 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QLineEdit, QMessageBox, QSystemTrayIcon
 
+from src.valhalla.app import main
 from src.valhalla.app.dialogs import ChangeMasterPasswordDialog, EntryDialog, SettingsDialog
 from src.valhalla.app.settings_store import SettingsError, SettingsStore
 from src.valhalla.app.single_instance import SingleInstance
@@ -309,7 +310,41 @@ class TestStayingInTheBackground(WindowTestCase):
         self.assertTrue(window.isVisible())
 
 
+class FakeWindowsEvents(QObject):
+    hotkey_pressed = Signal()
+    session_locked = Signal()
+
+    def __init__(self, _app, _window_handle, _letter, parent=None):
+        super().__init__(parent)
+        self.hotkey_registered, self.watches_session = True, True
+        self.free_letters = "ABC"
+
+    def register_hotkey(self, letter):
+        self.hotkey_registered = letter in self.free_letters
+
+    def replace_hotkey(self, letter, commit):
+        if letter not in self.free_letters:
+            raise SettingsError("taken")
+        commit()
+
+
 class TestSettings(WindowTestCase):
+
+    def connect_windows(self, window) -> FakeWindowsEvents:
+        with patch.object(main, "WindowsEvents", FakeWindowsEvents, create=True):
+            main.connect_windows_events(app, window)
+        return window.windows_events
+
+    @staticmethod
+    def save_unchanged_settings(window):
+        def save():
+            dialog = window.vault_page.findChild(SettingsDialog)
+            dialog.accept()
+            if dialog.isVisible():
+                dialog.reject()
+
+        QTimer.singleShot(50, save)
+        window.vault_page.settings_requested.emit()
 
     def open_window_with(self, **settings) -> MainWindow:
         SettingsStore(self.store.path).save(Settings(**settings))
@@ -367,37 +402,48 @@ class TestSettings(WindowTestCase):
     def test_asking_again_waits_for_an_open_dialog_but_the_idle_lock_does_not(self):
         window = self.open_window_with(password_again_hours=1, auto_lock_minutes=60)
 
+        open_after_the_limit = []
+
         def keep_typing_past_the_limit():
             name = window.vault_page.findChild(EntryDialog).name
             with self.at_seconds_from_now(59 * 60):
                 QTest.keyClick(name, Qt.Key.Key_A)
             with self.at_seconds_from_now(3601):
                 QTest.keyClick(name, Qt.Key.Key_B)
-            self.assertIsNotNone(window.vault_page)
+            open_after_the_limit.append(window.vault_page is not None)
             with self.at_seconds_from_now(3601 + 3600):
                 window.lock_if_due()
 
         QTimer.singleShot(50, keep_typing_past_the_limit)
         window.vault_page.edit_button.click()
+        self.assertEqual(open_after_the_limit, [True])
         self.assertIsNone(window.vault_page)
 
     def test_locking_with_windows_can_be_turned_off(self):
         window = self.open_window_with(lock_with_windows=False)
-        window.on_windows_locked()
+        events = self.connect_windows(window)
+        events.session_locked.emit()
         self.assertIsNotNone(window.vault_page)
         window.save_settings(Settings())
-        window.on_windows_locked()
+        events.session_locked.emit()
         self.assertIsNone(window.vault_page)
 
     def test_a_damaged_or_out_of_range_file_means_defaults_and_a_message(self):
         path = SettingsStore(self.store.path).path
         for content in ("not json", '{"auto_lock_minutes": 100000}', '{"clear_clipboard_seconds": 0}',
-                        '{"hotkey_letter": "VV"}'):
+                        '{"hotkey_letter": "VV"}',
+                        '{"password_again_hours": 25}', '{"lock_with_windows": "no"}'):
             with self.subTest(content=content), patch.object(QSystemTrayIcon, "showMessage") as message:
                 path.write_text(content)
                 self.assertEqual(MainWindow(self.store).settings, Settings())
                 message.assert_called_once()
                 self.assertEqual(path.read_text(), content)
+        window = self.open_window(MAIL)
+        self.assertIn("could not be read", window.vault_page.message.text())
+        window.save_settings(Settings())
+        window.lock()
+        self.submit(window, MASTER_PASSWORD)
+        self.assertEqual(window.vault_page.message.text(), "")
 
     def test_settings_from_a_newer_version_keep_the_known_ones(self):
         SettingsStore(self.store.path).path.write_text(json.dumps({"auto_lock_minutes": 9, "from_the_future": 1}))
@@ -416,13 +462,48 @@ class TestSettings(WindowTestCase):
 
     def test_only_a_changed_letter_replaces_the_hotkey(self):
         window = self.open_window(MAIL)
-        window.replace_hotkey = Mock(side_effect=SettingsError("taken"))
+        self.connect_windows(window)
         window.save_settings(Settings(auto_lock_minutes=2))
-        window.replace_hotkey.assert_not_called()
         with self.assertRaises(SettingsError):
             window.save_settings(Settings(hotkey_letter="K"))
         self.assertEqual(window.settings, Settings(auto_lock_minutes=2))
         self.assertEqual(SettingsStore(self.store.path).load(), window.settings)
+        window.save_settings(Settings(hotkey_letter="A"))
+        self.assertEqual(SettingsStore(self.store.path).load(), Settings(hotkey_letter="A"))
+
+    def test_saving_retries_a_hotkey_that_was_taken_at_startup(self):
+        window = self.open_window_with(hotkey_letter="K")
+        events = self.connect_windows(window)
+        events.hotkey_registered = False
+        self.save_unchanged_settings(window)
+        self.assertIn("Ctrl+Alt+K is still used", window.vault_page.message.text())
+        events.free_letters = "K"
+        self.save_unchanged_settings(window)
+        self.assertTrue(events.hotkey_registered)
+        self.assertEqual(window.vault_page.message.text(), "Settings saved.")
+
+    def test_the_dialog_keeps_every_field(self):
+        settings = Settings(auto_lock_minutes=7, password_again_hours=3, clear_clipboard_seconds=45,
+                            lock_with_windows=False, hotkey_letter="K")
+        saved = []
+        SettingsDialog(settings, saved.append, True).accept()
+        self.assertEqual(saved, [settings])
+
+    def test_a_typed_number_moves_to_the_nearest_allowed_one(self):
+        dialog = SettingsDialog(Settings(), Mock(), True)
+        dialog.clear_clipboard.lineEdit().setText("5 s")
+        dialog.clear_clipboard.interpretText()
+        self.assertEqual(dialog.clear_clipboard.value(), 10)
+
+    def test_a_shorter_clipboard_time_applies_to_what_is_already_copied(self):
+        window = self.open_window_with(clear_clipboard_seconds=200)
+        window.vault_page.copy_field("password")
+        timer = window._clipboard._timer
+        self.assertGreater(timer.remainingTime(), 190_000)
+        window.save_settings(Settings(clear_clipboard_seconds=20))
+        self.assertLess(timer.remainingTime(), 25_000)
+        window.save_settings(Settings(clear_clipboard_seconds=300))
+        self.assertLess(timer.remainingTime(), 25_000)
 
 
 class TestSingleInstance(WindowTestCase):
