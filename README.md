@@ -1,5 +1,7 @@
 # Project Valhalla
 
+<img src="docs/logo.jpg" alt="Valhalla logo" width="200">
+
 *Valhalla* – In Norse mythology, Valhalla, the hall of the slain warriors, was, symbolically,
 unbreachable. An invincible fortress, protected by Odin himself, where only the worthy made it
 inside. Heimdall kept an eye on all, and all warriors within would wait until judgement day,
