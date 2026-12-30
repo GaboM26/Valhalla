@@ -10,10 +10,13 @@ This is the less poetic, more useful version: a small Windows pop-up that keeps 
 and API credentials in an encrypted file on your computer.
 
 ## Install
-Download `Valhalla-windows` from the latest [tests run](https://github.com/GaboM26/Valhalla/actions/workflows/tests.yml)
-on `main`, extract it and start `Valhalla.exe`. You need to be signed in to GitHub, and downloads expire;
-if there is none, start a new run or build it yourself (see Develop). The app isn't signed, so Windows may ask
+Download `Valhalla-setup` from the latest [tests run](https://github.com/GaboM26/Valhalla/actions/workflows/tests.yml)
+on `main`, extract it and run `Valhalla-setup.exe`. You need to be signed in to GitHub, and downloads expire;
+if there is none, start a new run or build it yourself (see Develop). The installer isn't signed, so Windows may ask
 you to confirm.
+
+It installs to `C:\Program Files\Valhalla`, replacing a copy you extracted there yourself. To update, run a newer
+installer: it finds the folder you used last time. Installing, updating and uninstalling never touch your vault.
 
 ## Use
 The first start asks you to choose a master password of at least 12 characters. **It can't be recovered if you forget it.**
@@ -52,6 +55,9 @@ Run these from the repository root. To package the app on Windows:
 pip install --require-hashes -r requirements-build.txt
 pyinstaller valhalla.spec
 ```
+To build the installer after that, open `installer/valhalla.iss` in [Inno Setup](https://jrsoftware.org/isinfo.php) and
+compile it.
+
 Python from the Microsoft Store redirects `%LOCALAPPDATA%`, so running from source there uses a different
 default vault than the packaged app.
 

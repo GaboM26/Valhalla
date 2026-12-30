@@ -39,7 +39,15 @@ jobs:
           $app = Start-Process dist/Valhalla/Valhalla.exe -ArgumentList "--smoke-test" -PassThru
           if (-not $app.WaitForExit(60000)) { $app.Kill(); throw "The app did not exit" }
           if ($app.ExitCode -ne 0) { throw "Smoke test failed with exit code $($app.ExitCode)" }
+      - name: Install Inno Setup
+        run: |
+          curl.exe -sSfL -o "$env:RUNNER_TEMP/inno.exe" https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+          $hash = (Get-FileHash "$env:RUNNER_TEMP/inno.exe").Hash
+          if ($hash -ne "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c") { throw "Unexpected Inno Setup download: $hash" }
+          Start-Process "$env:RUNNER_TEMP/inno.exe" -ArgumentList "/VERYSILENT", "/ALLUSERS", "/DIR=$env:RUNNER_TEMP\inno" -Wait
+      - run: '& "$env:RUNNER_TEMP/inno/ISCC.exe" "/DAppVersion=2.0.$env:GITHUB_RUN_NUMBER" installer/valhalla.iss'
+      - run: installer/test_installer.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Valhalla-windows
-          path: dist/Valhalla
+          name: Valhalla-setup
+          path: dist/Valhalla-setup.exe
