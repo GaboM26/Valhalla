@@ -22,9 +22,15 @@ Set-Content $vault "stand-in for a vault"
 Copy-Item -Recurse dist/Valhalla $default
 Set-Content "$default\Valhalla.exe" "old version"
 Set-Content "$default\_internal\stale.dll" "old library"
+icacls $default /grant "*S-1-5-32-545:(OI)(CI)F" /T /Q | Out-Null
 Check ((Run $setup $quiet) -eq 0) "installs over a copy extracted by hand"
 Check ((Get-FileHash "$default\Valhalla.exe").Hash -eq (Get-FileHash dist/Valhalla/Valhalla.exe).Hash) "replaces the program"
 Check (-not (Test-Path "$default\_internal\stale.dll")) "removes old libraries"
+foreach ($path in $default, "$default\Valhalla.exe", "$default\unins000.exe", "$default\_internal") {
+    $writable = (Get-Acl $path).Access | Where-Object {
+        $_.IdentityReference -eq "BUILTIN\Users" -and $_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::WriteData }
+    Check (-not $writable) "only admins can change $path"
+}
 Check ((Run "$default\Valhalla.exe" "--smoke-test") -eq 0) "installed app works"
 
 $app = Start-Process "$default\Valhalla.exe" -ArgumentList "--vault", "$env:TEMP\running.db" -PassThru
@@ -33,13 +39,14 @@ Check (-not $app.HasExited) "app is running"
 Set-Content "$default\_internal\untouched.txt" "still here"
 Check ((Run $setup $quiet) -eq 7) "refuses to install while the app runs"
 Check (Test-Path "$default\_internal\untouched.txt") "leaves the running copy alone"
+Remove-Item "$default\_internal\untouched.txt"
 Check ((Run "$default\unins000.exe" $quiet) -ne 0) "refuses to uninstall while the app runs"
 Check (Test-Path "$default\Valhalla.exe") "running copy is still installed"
 Stop-Process $app
 $app.WaitForExit()
 
 Check ((Run "$default\unins000.exe" $quiet) -eq 0) "uninstalls"
-Check (-not (Test-Path "$default\Valhalla.exe")) "uninstall removes the program"
+Check (-not (Test-Path $default)) "uninstall leaves nothing behind"
 
 Check ((Run $setup ($quiet + "/DIR=`"$custom`"")) -eq 0) "installs to another folder"
 Remove-Item "$custom\Valhalla.exe"

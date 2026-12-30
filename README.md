@@ -15,8 +15,8 @@ on `main`, extract it and run `Valhalla-setup.exe`. You need to be signed in to 
 if there is none, start a new run or build it yourself (see Develop). The installer isn't signed, so Windows may ask
 you to confirm.
 
-It installs to `C:\Program Files\Valhalla`, replacing a copy you extracted there yourself. To update, run a newer
-installer: it finds the folder you used last time. Installing, updating and uninstalling never touch your vault.
+It suggests `C:\Program Files\Valhalla` and replaces a copy you extracted there yourself. If yours is somewhere else,
+choose that folder. To update, quit Valhalla and run a newer installer: it finds the folder you used last time. Installing, updating and uninstalling never touch your vault.
 
 ## Use
 The first start asks you to choose a master password of at least 12 characters. **It can't be recovered if you forget it.**

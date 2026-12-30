@@ -16,10 +16,11 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ; ValhallaIsClosed asks the user instead, so an entry being edited isn't lost.
 CloseApplications=no
+; Cancelling halfway would leave the program without its libraries.
+AllowCancelDuringInstall=no
 SetupIconFile=..\src\valhalla\app\valhalla.ico
 UninstallDisplayIcon={app}\Valhalla.exe
 WizardStyle=modern
-SourceDir=.
 OutputDir=..\dist
 OutputBaseFilename=Valhalla-setup
 
@@ -37,13 +38,21 @@ Source: "..\dist\Valhalla\*"; DestDir: "{app}"; Flags: ignoreversion recursesubd
 Name: "{autoprograms}\Valhalla"; Filename: "{app}\Valhalla.exe"
 Name: "{autodesktop}\Valhalla"; Filename: "{app}\Valhalla.exe"; Tasks: desktopicon
 
+; A folder moved here by hand can be writable without admin rights, and the uninstaller runs from it as admin.
 [Run]
+Filename: "{sys}\icacls.exe"; Parameters: """{app}"" /setowner *S-1-5-32-544 /T /C /Q"; Flags: runhidden; Check: IsInDefaultFolder
+Filename: "{sys}\icacls.exe"; Parameters: """{app}"" /reset /T /C /Q"; Flags: runhidden; Check: IsInDefaultFolder
 Filename: "{app}\Valhalla.exe"; Description: "Start Valhalla"; Flags: postinstall nowait skipifsilent
 
 [Code]
 function ValhallaIsInstalled: Boolean;
 begin
   Result := FileExists(ExpandConstant('{app}\Valhalla.exe'));
+end;
+
+function IsInDefaultFolder: Boolean;
+begin
+  Result := CompareText(ExpandConstant('{app}'), ExpandConstant('{autopf}\Valhalla')) = 0;
 end;
 
 // Windows doesn't let anyone write to a program that is running.
@@ -67,7 +76,7 @@ begin
   Result := CanReplaceValhalla;
   while not Result do
   begin
-    if SuppressibleMsgBox('Valhalla is running. Right-click its icon near the clock, choose Quit, then choose Retry.',
+    if SuppressibleMsgBox('Valhalla is running or its files are in use. Right-click its icon near the clock, choose Quit, then choose Retry.',
       mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then
       exit;
     Result := CanReplaceValhalla;
@@ -77,7 +86,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   if not ValhallaIsClosed then
-    Result := 'Valhalla is still running. Nothing was changed.';
+    Result := 'Valhalla is still running or its files are in use. Nothing was changed.';
 end;
 
 function InitializeUninstall: Boolean;
