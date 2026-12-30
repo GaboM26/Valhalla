@@ -27,6 +27,7 @@ jobs:
   windows-app:
     needs: tests
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -39,7 +40,31 @@ jobs:
           $app = Start-Process dist/Valhalla/Valhalla.exe -ArgumentList "--smoke-test" -PassThru
           if (-not $app.WaitForExit(60000)) { $app.Kill(); throw "The app did not exit" }
           if ($app.ExitCode -ne 0) { throw "Smoke test failed with exit code $($app.ExitCode)" }
+      - name: Install Inno Setup
+        run: |
+          curl.exe -sSfL -o "$env:RUNNER_TEMP/inno.exe" https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+          $hash = (Get-FileHash "$env:RUNNER_TEMP/inno.exe").Hash
+          if ($hash -ne "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c") { throw "Unexpected Inno Setup download: $hash" }
+          $inno = Start-Process "$env:RUNNER_TEMP/inno.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/ALLUSERS", "/DIR=$env:RUNNER_TEMP\inno" -Wait -PassThru
+          if ($inno.ExitCode -ne 0) { throw "Inno Setup failed with exit code $($inno.ExitCode)" }
+      - run: '& "$env:RUNNER_TEMP/inno/ISCC.exe" "/DAppVersion=2.0.$env:GITHUB_RUN_NUMBER" installer/valhalla.iss'
+      - run: '& "$env:RUNNER_TEMP/inno/ISCC.exe" /FValhalla-setup-failing tst/installer/failing.iss'
+      - name: Check that the installer test refuses to run elsewhere
+        env:
+          LOCALAPPDATA: ${{ runner.temp }}\guard
+        run: |
+          function Refuses($why) {
+            try { tst/installer/test_installer.ps1 } catch { if ("$_" -like $why) { return } else { throw } }
+            throw "The installer test ran when it should have refused"
+          }
+          $vault = "$env:LOCALAPPDATA/Valhalla/vault.db"
+          New-Item -Force $vault -Value "a real vault" | Out-Null
+          Refuses "*vault.db already exists. Nothing was changed."
+          $env:GITHUB_ACTIONS = ""
+          Refuses "*only runs on GitHub*"
+          if ((Get-Content $vault) -ne "a real vault") { throw "The vault was changed" }
+      - run: tst/installer/test_installer.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Valhalla-windows
-          path: dist/Valhalla
+          name: Valhalla-setup
+          path: dist/Valhalla-setup.exe
