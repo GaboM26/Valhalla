@@ -48,6 +48,7 @@ jobs:
           $inno = Start-Process "$env:RUNNER_TEMP/inno.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/ALLUSERS", "/DIR=$env:RUNNER_TEMP\inno" -Wait -PassThru
           if ($inno.ExitCode -ne 0) { throw "Inno Setup failed with exit code $($inno.ExitCode)" }
       - run: '& "$env:RUNNER_TEMP/inno/ISCC.exe" "/DAppVersion=2.0.$env:GITHUB_RUN_NUMBER" installer/valhalla.iss'
+      - run: '& "$env:RUNNER_TEMP/inno/ISCC.exe" /FValhalla-setup-failing tst/installer/failing.iss'
       - name: Check that the installer test refuses to run elsewhere
         env:
           LOCALAPPDATA: ${{ runner.temp }}\guard
@@ -58,7 +59,7 @@ jobs:
           }
           $vault = "$env:LOCALAPPDATA/Valhalla/vault.db"
           New-Item -Force $vault -Value "a real vault" | Out-Null
-          Refuses "*already exists*"
+          Refuses "*vault.db already exists. Nothing was changed."
           $env:GITHUB_ACTIONS = ""
           Refuses "*only runs on GitHub*"
           if ((Get-Content $vault) -ne "a real vault") { throw "The vault was changed" }

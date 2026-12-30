@@ -34,6 +34,10 @@ Name: "{app}"; Flags: uninsalwaysuninstall
 Source: "..\dist\Valhalla\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs
 Source: "..\dist\Valhalla\Valhalla.exe"; DestDir: "{app}"; Flags: ignoreversion
 
+; Only there if an update could not clean up after itself.
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\_previous_version"
+
 [Icons]
 Name: "{autoprograms}\Valhalla"; Filename: "{app}\Valhalla.exe"
 Name: "{autodesktop}\Valhalla"; Filename: "{app}\Valhalla.exe"; Tasks: desktopicon
@@ -104,6 +108,12 @@ begin
   if FileExists(ProgramPath) then
   begin
     DelTree(AsidePath, True, True, True);
+    // What is left in there is older than the installed version, so it must not be put back.
+    if DirExists(AsidePath) then
+    begin
+      Result := False;
+      exit;
+    end;
     Result := CreateDir(AsidePath) and RenameFile(ProgramPath, AsidePath + '\Valhalla.exe')
       and (not DirExists(LibrariesPath) or RenameFile(LibrariesPath, AsidePath + '\_internal'));
     if not Result then
@@ -115,25 +125,24 @@ begin
   OldVersionIsAside := Result;
 end;
 
-procedure ChangePermissions(Arguments: String);
+function ChangePermissions(Arguments: String): Boolean;
 var
   ExitCode: Integer;
 begin
-  if not Exec(ExpandConstant('{sys}\icacls.exe'), ExpandConstant('"{app}" ') + Arguments, '', SW_HIDE,
-    ewWaitUntilTerminated, ExitCode) or (ExitCode <> 0) then
-    Log('Could not change folder permissions: ' + Arguments);
+  Result := Exec(ExpandConstant('{sys}\icacls.exe'), ExpandConstant('"{app}" ') + Arguments, '', SW_HIDE,
+    ewWaitUntilTerminated, ExitCode) and (ExitCode = 0);
 end;
 
 // A folder copied here by hand can be writable without admin rights, and the uninstaller runs from it as admin.
 // Only the folder itself is changed: icacls would follow links inside it, and the files are replaced anyway.
 // A folder the user picked keeps its permissions.
-procedure LetOnlyAdminsChangeDefaultFolder;
+function LetOnlyAdminsChangeDefaultFolder: Boolean;
 begin
+  Result := True;
   if (CompareText(ExpandConstant('{app}'), ExpandConstant('{autopf}\Valhalla')) <> 0)
     or not DirExists(ExpandConstant('{app}')) then
     exit;
-  ChangePermissions('/setowner *S-1-5-32-544');
-  ChangePermissions('/reset');
+  Result := ChangePermissions('/setowner *S-1-5-32-544') and ChangePermissions('/reset');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -144,9 +153,10 @@ begin
       Result := 'Valhalla is still running or its files are in use. Nothing was changed.';
       exit;
     end;
-  LetOnlyAdminsChangeDefaultFolder;
-  if not MoveOldVersionAside then
-    Result := 'The old version could not be moved, so it was kept. Quit Valhalla and try again.';
+  if not LetOnlyAdminsChangeDefaultFolder then
+    Result := 'Setup could not protect the Valhalla folder from changes by other programs. Nothing was installed.'
+  else if not MoveOldVersionAside then
+    Result := 'Some Valhalla files are in use, so nothing was installed. Quit Valhalla or restart Windows, then try again.';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

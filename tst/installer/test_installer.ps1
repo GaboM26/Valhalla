@@ -29,6 +29,7 @@ Copy-Item -Recurse dist/Valhalla $default
 Set-Content "$default\Valhalla.exe" "old version"
 Set-Content "$default\_internal\stale.dll" "old library"
 icacls $default /grant "*S-1-5-32-545:(OI)(CI)F" /T /Q | Out-Null
+Check ($LASTEXITCODE -eq 0) "folder starts out writable by all users"
 icacls $default /setowner $env:USERNAME /T /Q | Out-Null
 Check ((Get-Acl $default).Owner -like "*\$env:USERNAME") "folder starts out owned by a user"
 Check ((Run $setup $quiet) -eq 0) "installs over a copy extracted by hand"
@@ -54,19 +55,23 @@ Check (Test-Path "$default\Valhalla.exe") "running copy is still installed"
 Stop-Process $app
 $app.WaitForExit()
 
-
-# A folder in the shortcut's place makes Setup fail after it has copied everything.
-$shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Valhalla.lnk"
 $aside = "$default\_previous_version"
-Remove-Item $shortcut
-New-Item -ItemType Directory $shortcut | Out-Null
-Set-Content "$shortcut\blocker.txt" "in the way"
 Set-Content "$default\_internal\old.txt" "old version"
-Check ((Run $setup $quiet) -ne 0) "reports a failed update"
+Check ((Run "dist/Valhalla-setup-failing.exe" $quiet) -ne 0) "reports a failed update"
 Check (Test-Path "$default\_internal\old.txt") "puts the old version back"
 Check ((Run "$default\Valhalla.exe" "--smoke-test") -eq 0) "old version still works"
 Check (-not (Test-Path $aside)) "failed update leaves nothing aside"
-Remove-Item -Recurse $shortcut
+
+# A leftover that can't be deleted must never replace the installed version.
+New-Item -ItemType Directory "$aside\_internal" | Out-Null
+$lock = [IO.File]::Open("$aside\_internal\locked.dll", "Create", "ReadWrite", "None")
+Set-Content "$aside\Valhalla.exe" "much older version"
+Check ((Run $setup $quiet) -eq 7) "refuses when a leftover is locked"
+Check (Test-Path "$default\_internal\old.txt") "keeps the installed libraries"
+Check ((Run "$default\Valhalla.exe" "--smoke-test") -eq 0) "installed version still works"
+$lock.Close()
+Check ((Run $setup $quiet) -eq 0) "updates once the leftover is free"
+Check (-not (Test-Path $aside)) "cleans up the leftover"
 
 # What a power cut halfway through copying leaves behind.
 New-Item -ItemType Directory $aside | Out-Null
