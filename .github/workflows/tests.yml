@@ -47,7 +47,7 @@ jobs:
           if ($hash -ne "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c") { throw "Unexpected Inno Setup download: $hash" }
           $inno = Start-Process "$env:RUNNER_TEMP/inno.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/ALLUSERS", "/DIR=$env:RUNNER_TEMP\inno" -Wait -PassThru
           if ($inno.ExitCode -ne 0) { throw "Inno Setup failed with exit code $($inno.ExitCode)" }
-      - run: '& "$env:RUNNER_TEMP/inno/ISCC.exe" "/DAppVersion=2.0.$env:GITHUB_RUN_NUMBER" installer/valhalla.iss'
+      - run: '& "$env:RUNNER_TEMP/inno/ISCC.exe" "/DAppVersion=$(python -c ''from src.valhalla.version import VERSION; print(VERSION)'')" installer/valhalla.iss'
       - run: '& "$env:RUNNER_TEMP/inno/ISCC.exe" /FValhalla-setup-failing tst/installer/failing.iss'
       - name: Check that the installer test refuses to run elsewhere
         env:

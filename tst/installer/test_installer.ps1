@@ -52,8 +52,27 @@ Check (Test-Path "$default\_internal\untouched.txt") "leaves the running copy al
 Remove-Item "$default\_internal\untouched.txt"
 Check ((Run "$default\unins000.exe" $quiet) -ne 0) "refuses to uninstall while the app runs"
 Check (Test-Path "$default\Valhalla.exe") "running copy is still installed"
+
+# What the app does when the user clicks Check for updates.
+$update = Start-Process $setup -ArgumentList "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/relaunch=1" -PassThru
+$mutex = $null
+foreach ($attempt in 1..50) {
+    if ([Threading.Mutex]::TryOpenExisting("ValhallaSetupStarted", [ref]$mutex)) { break }
+    Start-Sleep -Milliseconds 200
+}
+Check $mutex "tells the app that it started"
+$mutex.Dispose()
+Start-Sleep 2
+Check (-not $update.HasExited) "waits for the app to quit"
 Stop-Process $app
 $app.WaitForExit()
+Check $update.WaitForExit(120000) "update finishes"
+Check ($update.ExitCode -eq 0) "update succeeds"
+Start-Sleep 5
+$relaunched = Get-Process Valhalla
+Check ($relaunched.Path -eq "$default\Valhalla.exe") "starts the new version"
+Stop-Process $relaunched
+$relaunched.WaitForExit()
 
 $aside = "$default\_previous_version"
 Set-Content "$default\_internal\old.txt" "old version"

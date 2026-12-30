@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMenu, QStackedWidget, QSys
 
 from src.valhalla.app.clipboard import SecretClipboard
 from src.valhalla.app.pages import UnlockPage, VaultPage
+from src.valhalla.app.updater import Updater
 from src.valhalla.vault.store import VaultStore
 from src.valhalla.vault.vault import Vault
 
@@ -23,6 +24,7 @@ class MainWindow(QStackedWidget):
         self.setWindowIcon(QIcon(str(ICON_PATH)))
         self.resize(420, 480)
         self._clipboard = SecretClipboard(self)
+        self.updater = Updater(self)
         self.unlock_page = UnlockPage(store)
         self.vault_page = None
         self.unlock_page.unlocked.connect(self._show_vault)
@@ -104,6 +106,7 @@ class MainWindow(QStackedWidget):
     def _show_vault(self, vault: Vault):
         self.vault_page = VaultPage(vault, self._clipboard)
         self.vault_page.lock_requested.connect(self.lock)
+        self.vault_page.update_requested.connect(self.updater.update)
         # Hiding returns focus to the program the secret is for.
         self.vault_page.main_secret_copied.connect(self.hide)
         self.addWidget(self.vault_page)

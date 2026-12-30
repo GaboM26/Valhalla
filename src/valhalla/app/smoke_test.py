@@ -2,6 +2,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from PySide6.QtNetwork import QSslSocket
+
 from src.valhalla.app.window import MainWindow
 from src.valhalla.models.entry import ApiCredential, Entry
 from src.valhalla.vault.store import VaultStore
@@ -20,7 +22,7 @@ def run(app) -> int:
         saved = Vault.create(store, THROWAWAY_PASSWORD).save(Entry(name="Test", contents=ApiCredential(api_key="value")))
         works = Vault.open(store, THROWAWAY_PASSWORD).entries() == [saved]
         window = MainWindow(store)
-        works = works and not window.windowIcon().isNull()
+        works = works and not window.windowIcon().isNull() and QSslSocket.supportsSsl()
         if sys.platform == "win32":
             from src.valhalla.app.windows_events import WindowsEvents
             events = WindowsEvents(app, int(window.winId()))

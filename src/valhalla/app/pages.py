@@ -94,6 +94,7 @@ class UnlockPage(QWidget):
 class VaultPage(QWidget):
     lock_requested = Signal()
     main_secret_copied = Signal()
+    update_requested = Signal()
 
     def __init__(self, vault: Vault, clipboard: SecretClipboard):
         super().__init__()
@@ -140,6 +141,7 @@ class VaultPage(QWidget):
         more_menu.addAction("Change master password…", self._change_master_password)
         more_menu.addAction("Back up…", self._back_up)
         self.remove_damaged_action = more_menu.addAction("Remove damaged entries…", self._remove_damaged)
+        more_menu.addAction("Check for updates", self.update_requested.emit)
         more_menu.addSeparator()
         more_menu.addAction("Lock", self.lock_requested.emit)
 

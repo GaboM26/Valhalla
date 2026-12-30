@@ -10,14 +10,12 @@ This is the less poetic, more useful version: a small Windows pop-up that keeps 
 and API credentials in an encrypted file on your computer.
 
 ## Install
-Download `Valhalla-setup` from the latest [tests run](https://github.com/GaboM26/Valhalla/actions/workflows/tests.yml)
-on `main`, extract it and run `Valhalla-setup.exe`. You need to be signed in to GitHub, and downloads expire;
-if there is none, start a new run or build it yourself (see Develop). The installer isn't signed, so Windows may ask
-you to confirm.
+Download `Valhalla-setup.exe` from the [latest release](https://github.com/GaboM26/Valhalla/releases/latest) and run it.
+It has no publisher certificate, so Windows may ask you to confirm.
 
 It suggests `C:\Program Files\Valhalla` and replaces a copy you extracted there yourself. If yours is somewhere else,
-choose that folder. To update, quit Valhalla and run a newer installer: it finds the folder you used last time.
-Installing, updating and uninstalling never touch your vault.
+choose that folder. To update, choose **More > Check for updates**. Installing, updating and uninstalling never touch
+your vault.
 
 ## Use
 The first start asks you to choose a master password of at least 12 characters. **It can't be recovered if you forget it.**
@@ -39,6 +37,8 @@ master password it had when you made it. To look inside one first, start `Valhal
 make there are saved to that file only.
 
 ## Security
+- Valhalla goes online only when you choose **Check for updates**, and then only to GitHub. It installs an update only if
+  it is newer and signed with the maker's key, which isn't stored on GitHub.
 - Argon2id turns the master password into a key, which unlocks a random vault key.
 - Each entry is encrypted with ChaCha20-Poly1305, names and usernames included. Changes to stored data are detected.
 - Changing the master password creates a new vault key and encrypts every entry again.
@@ -63,6 +63,11 @@ Python from the Microsoft Store redirects `%LOCALAPPDATA%`, so running from sour
 default vault than the packaged app.
 
 `convert_to_unix.sh` turns all files into unix line endings.
+
+## Release
+1. Raise `VERSION` in `src/valhalla/version.py` and merge it to `main`.
+2. Once the tests pass there, run `python -m tools.release publish`. It needs the [GitHub CLI](https://cli.github.com) and
+   asks for the signing key. Installed copies accept no other key, so keep a backup of it.
 
 ## Version 1
 The command-line version with MySQL ended at commit `b661a02`. Its entries aren't imported.
