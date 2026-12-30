@@ -16,7 +16,8 @@ if there is none, start a new run or build it yourself (see Develop). The instal
 you to confirm.
 
 It suggests `C:\Program Files\Valhalla` and replaces a copy you extracted there yourself. If yours is somewhere else,
-choose that folder. To update, quit Valhalla and run a newer installer: it finds the folder you used last time. Installing, updating and uninstalling never touch your vault.
+choose that folder. To update, quit Valhalla and run a newer installer: it finds the folder you used last time.
+Installing, updating and uninstalling never touch your vault.
 
 ## Use
 The first start asks you to choose a master password of at least 12 characters. **It can't be recovered if you forget it.**

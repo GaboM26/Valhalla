@@ -46,6 +46,7 @@ Stop-Process $app
 $app.WaitForExit()
 
 Check ((Run "$default\unins000.exe" $quiet) -eq 0) "uninstalls"
+Get-ChildItem -Recurse -Force $default -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "left behind: $_" }
 Check (-not (Test-Path $default)) "uninstall leaves nothing behind"
 
 Check ((Run $setup ($quiet + "/DIR=`"$custom`"")) -eq 0) "installs to another folder"

@@ -31,6 +31,10 @@ Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"; Check: ValhallaIsInstalled
 
+; Uninstalling also removes a folder that was there before the first install, if it is empty.
+[Dirs]
+Name: "{app}"; Flags: uninsalwaysuninstall
+
 [Files]
 Source: "..\dist\Valhalla\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
