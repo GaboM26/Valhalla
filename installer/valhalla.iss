@@ -45,17 +45,17 @@ Filename: "{app}\Valhalla.exe"; Description: "Start Valhalla"; Flags: postinstal
 var
   OldVersionIsAside: Boolean;
 
-function Program: String;
+function ProgramPath: String;
 begin
   Result := ExpandConstant('{app}\Valhalla.exe');
 end;
 
-function Libraries: String;
+function LibrariesPath: String;
 begin
   Result := ExpandConstant('{app}\_internal');
 end;
 
-function Aside: String;
+function AsidePath: String;
 begin
   Result := ExpandConstant('{app}\_previous_version');
 end;
@@ -66,10 +66,10 @@ var
   Stream: TFileStream;
 begin
   Result := True;
-  if not FileExists(Program) then
+  if not FileExists(ProgramPath) then
     exit;
   try
-    Stream := TFileStream.Create(Program, fmOpenReadWrite);
+    Stream := TFileStream.Create(ProgramPath, fmOpenReadWrite);
     Stream.Free;
   except
     Result := False;
@@ -84,34 +84,34 @@ end;
 
 procedure PutOldVersionBack;
 begin
-  if DirExists(Aside + '\_internal') then
+  if DirExists(AsidePath + '\_internal') then
   begin
-    DelTree(Libraries, True, True, True);
-    RenameFile(Aside + '\_internal', Libraries);
+    DelTree(LibrariesPath, True, True, True);
+    RenameFile(AsidePath + '\_internal', LibrariesPath);
   end;
-  if FileExists(Aside + '\Valhalla.exe') then
+  if FileExists(AsidePath + '\Valhalla.exe') then
   begin
-    DeleteFile(Program);
-    RenameFile(Aside + '\Valhalla.exe', Program);
+    DeleteFile(ProgramPath);
+    RenameFile(AsidePath + '\Valhalla.exe', ProgramPath);
   end;
-  RemoveDir(Aside);
+  RemoveDir(AsidePath);
 end;
 
 // Fails if Valhalla was started after the check, because Windows doesn't move a folder with files in use.
 function MoveOldVersionAside: Boolean;
 begin
   Result := True;
-  if FileExists(Program) then
+  if FileExists(ProgramPath) then
   begin
-    DelTree(Aside, True, True, True);
-    Result := CreateDir(Aside) and RenameFile(Program, Aside + '\Valhalla.exe')
-      and (not DirExists(Libraries) or RenameFile(Libraries, Aside + '\_internal'));
+    DelTree(AsidePath, True, True, True);
+    Result := CreateDir(AsidePath) and RenameFile(ProgramPath, AsidePath + '\Valhalla.exe')
+      and (not DirExists(LibrariesPath) or RenameFile(LibrariesPath, AsidePath + '\_internal'));
     if not Result then
       PutOldVersionBack;
   end
   // An earlier update was cut off, for example by a power cut. The old version is still aside.
-  else if FileExists(Aside + '\Valhalla.exe') and DirExists(Aside + '\_internal') then
-    Result := not DirExists(Libraries) or DelTree(Libraries, True, True, True);
+  else if FileExists(AsidePath + '\Valhalla.exe') and DirExists(AsidePath + '\_internal') then
+    Result := not DirExists(LibrariesPath) or DelTree(LibrariesPath, True, True, True);
   OldVersionIsAside := Result;
 end;
 
@@ -154,7 +154,7 @@ begin
   if CurStep = ssPostInstall then
   begin
     OldVersionIsAside := False;
-    DelTree(Aside, True, True, True);
+    DelTree(AsidePath, True, True, True);
   end;
 end;
 
