@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from src.valhalla.app.clipboard import CLEAR_AFTER_SECONDS, SecretClipboard
+from src.valhalla.app.clipboard import SecretClipboard
 from src.valhalla.app.dialogs import (
     EXPECTED_ERRORS,
     ChangeMasterPasswordDialog,
@@ -94,6 +94,7 @@ class UnlockPage(QWidget):
 class VaultPage(QWidget):
     lock_requested = Signal()
     main_secret_copied = Signal()
+    settings_requested = Signal()
     update_requested = Signal()
 
     def __init__(self, vault: Vault, clipboard: SecretClipboard):
@@ -141,6 +142,7 @@ class VaultPage(QWidget):
         more_menu.addAction("Change master password…", self._change_master_password)
         more_menu.addAction("Back up…", self._back_up)
         self.remove_damaged_action = more_menu.addAction("Remove damaged entries…", self._remove_damaged)
+        more_menu.addAction("Settings…", self.settings_requested.emit)
         more_menu.addAction("Check for updates", self.update_requested.emit)
         more_menu.addSeparator()
         more_menu.addAction("Lock", self.lock_requested.emit)
@@ -188,7 +190,8 @@ class VaultPage(QWidget):
     def copy_field(self, field: str):
         contents = self.selected_entry().contents
         self._clipboard.copy(contents.reveal(field))
-        self._copied_message = f"{contents.field_label(field)} copied. Clears in {CLEAR_AFTER_SECONDS} seconds."
+        self._copied_message = (f"{contents.field_label(field)} copied. "
+                                f"Clears in {self._clipboard.clear_after_seconds} seconds.")
         self.message.setText(self._copied_message)
 
     def _clear_copied_message(self):

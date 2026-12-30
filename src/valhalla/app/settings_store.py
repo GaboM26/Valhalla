@@ -1,0 +1,34 @@
+import os
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from src.valhalla.models.settings import Settings
+
+
+class SettingsError(Exception):
+    pass
+
+
+class SettingsStore:
+    """Keeps settings in a plain file beside the vault, because the hotkey is needed before unlocking."""
+
+    def __init__(self, vault_path: Path):
+        self.path = vault_path.with_name(vault_path.name + ".settings.json")
+
+    def load(self) -> Settings:
+        try:
+            return Settings.model_validate_json(self.path.read_bytes())
+        except FileNotFoundError:
+            return Settings()
+        except (OSError, ValidationError) as error:
+            raise SettingsError("Your settings could not be read, so Valhalla is using the defaults. "
+                                "Check them in More > Settings.") from error
+
+    def save(self, settings: Settings):
+        partial = self.path.with_name(self.path.name + ".partial")
+        try:
+            partial.write_text(settings.model_dump_json(indent=2), encoding="utf-8")
+            os.replace(partial, self.path)
+        except OSError as error:
+            raise SettingsError(f"The settings could not be saved: {error}") from error

@@ -6,12 +6,14 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QStackedWidget, QSystemTrayIcon
 
 from src.valhalla.app.clipboard import SecretClipboard
+from src.valhalla.app.dialogs import SettingsDialog, run_dialog
 from src.valhalla.app.pages import UnlockPage, VaultPage
+from src.valhalla.app.settings_store import SettingsError, SettingsStore
 from src.valhalla.app.updater import Updater
+from src.valhalla.models.settings import Settings
 from src.valhalla.vault.store import VaultStore
 from src.valhalla.vault.vault import Vault
 
-AUTO_LOCK_SECONDS = 5 * 60
 IDLE_CHECK_SECONDS = 5
 ICON_PATH = Path(__file__).with_name("valhalla.ico")
 ACTIVITY_EVENTS = (QEvent.Type.KeyPress, QEvent.Type.MouseButtonPress, QEvent.Type.MouseMove, QEvent.Type.Wheel)
@@ -23,7 +25,16 @@ class MainWindow(QStackedWidget):
         super().__init__(windowTitle="Valhalla")
         self.setWindowIcon(QIcon(str(ICON_PATH)))
         self.resize(420, 480)
-        self._clipboard = SecretClipboard(self)
+        self._settings_store = SettingsStore(store.path)
+        settings_problem = ""
+        try:
+            self.settings = self._settings_store.load()
+        except SettingsError as error:
+            self.settings = Settings()
+            settings_problem = str(error)
+        # Set on Windows, the only place with a hotkey. Takes the new letter and what must succeed for it to count.
+        self.replace_hotkey = None
+        self._clipboard = SecretClipboard(self.settings.clear_clipboard_seconds, self)
         self.updater = Updater(self)
         self.unlock_page = UnlockPage(store)
         self.vault_page = None
@@ -31,8 +42,9 @@ class MainWindow(QStackedWidget):
         self.addWidget(self.unlock_page)
 
         self._last_activity = 0.0
+        self._unlocked_at = 0.0
         self._idle_check = QTimer(self, interval=IDLE_CHECK_SECONDS * 1000)
-        self._idle_check.timeout.connect(self.lock_if_idle)
+        self._idle_check.timeout.connect(self.lock_if_due)
         QApplication.instance().installEventFilter(self)
 
         self.tray = QSystemTrayIcon(self.windowIcon(), self, toolTip="Valhalla")
@@ -43,6 +55,8 @@ class MainWindow(QStackedWidget):
         self.tray.setContextMenu(self._tray_menu)
         self.tray.activated.connect(self._on_tray_activated)
         self.tray.show()
+        if settings_problem:
+            self.tray.showMessage("Valhalla", settings_problem)
 
     def lock(self):
         self._idle_check.stop()
@@ -56,9 +70,29 @@ class MainWindow(QStackedWidget):
         self.unlock_page.reset()
 
     # Compares clock readings because a plain timer would not count sleep. On Windows, monotonic() does.
-    def lock_if_idle(self):
-        if time.monotonic() - self._last_activity >= AUTO_LOCK_SECONDS:
+    def lock_if_due(self):
+        now = time.monotonic()
+        idle_too_long = now - self._last_activity >= self.settings.auto_lock_minutes * 60
+        password_again = (self.settings.password_again_hours > 0
+                          and now - self._unlocked_at >= self.settings.password_again_hours * 3600)
+        # Locking discards what is typed in an open dialog, so someone still using one can finish first.
+        if idle_too_long or (password_again and QApplication.activeModalWidget() is None):
             self.lock()
+
+    def on_windows_locked(self):
+        if self.settings.lock_with_windows:
+            self.lock()
+
+    def save_settings(self, settings: Settings):
+        def save():
+            self._settings_store.save(settings)
+
+        if settings.hotkey_letter == self.settings.hotkey_letter:
+            save()
+        else:
+            self.replace_hotkey(settings.hotkey_letter, save)
+        self.settings = settings
+        self._clipboard.clear_after_seconds = settings.clear_clipboard_seconds
 
     def bring_to_front(self):
         self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
@@ -92,7 +126,7 @@ class MainWindow(QStackedWidget):
 
     def eventFilter(self, watched, event):
         if event.type() in ACTIVITY_EVENTS and self.vault_page is not None:
-            self.lock_if_idle()
+            self.lock_if_due()
             # Swallows the input that caused the lock, which could be a click on "Yes, delete".
             if self.vault_page is None:
                 return True
@@ -103,14 +137,20 @@ class MainWindow(QStackedWidget):
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
             self.bring_to_front()
 
+    def _open_settings(self):
+        dialog = SettingsDialog(self.settings, self.save_settings, self.replace_hotkey is not None, self.vault_page)
+        if run_dialog(dialog):
+            self.vault_page.message.setText("Settings saved.")
+
     def _show_vault(self, vault: Vault):
         self.vault_page = VaultPage(vault, self._clipboard)
         self.vault_page.lock_requested.connect(self.lock)
+        self.vault_page.settings_requested.connect(self._open_settings)
         self.vault_page.update_requested.connect(self.updater.update)
         # Hiding returns focus to the program the secret is for.
         self.vault_page.main_secret_copied.connect(self.hide)
         self.addWidget(self.vault_page)
         self.setCurrentWidget(self.vault_page)
         self.vault_page.search.setFocus()
-        self._last_activity = time.monotonic()
+        self._last_activity = self._unlocked_at = time.monotonic()
         self._idle_check.start()

@@ -1,23 +1,27 @@
+import json
 import os
 import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtTest import QSignalSpy, QTest
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QLineEdit, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QLineEdit, QMessageBox, QSystemTrayIcon
 
-from src.valhalla.app.dialogs import ChangeMasterPasswordDialog, EntryDialog
+from src.valhalla.app.dialogs import ChangeMasterPasswordDialog, EntryDialog, SettingsDialog
+from src.valhalla.app.settings_store import SettingsError, SettingsStore
 from src.valhalla.app.single_instance import SingleInstance
-from src.valhalla.app.window import AUTO_LOCK_SECONDS, MainWindow
+from src.valhalla.app.window import MainWindow
 from src.valhalla.models.entry import ApiCredential, Entry, Login
+from src.valhalla.models.settings import Settings
 from src.valhalla.vault.store import VaultStore, VaultStoreError
 from src.valhalla.vault.vault import Vault
 
+AUTO_LOCK_SECONDS = Settings().auto_lock_minutes * 60
 MASTER_PASSWORD = "correct horse battery"
 MAIL = Entry(name="Mail", contents=Login(username="gabo", password="mail-secret"), notes="recovery-code")
 BILLING = Entry(name="Billing", contents=ApiCredential(client_id="abc", client_secret="billing-secret"))
@@ -50,6 +54,10 @@ class WindowTestCase(unittest.TestCase):
         window.unlock_page.password.setText(password)
         window.unlock_page.confirmation.setText(confirmation)
         QTest.keyClick(window.unlock_page.password, Qt.Key.Key_Return)
+
+    @staticmethod
+    def at_seconds_from_now(seconds):
+        return patch("src.valhalla.app.window.time.monotonic", return_value=time.monotonic() + seconds)
 
 
 class TestUnlocking(WindowTestCase):
@@ -233,14 +241,14 @@ class TestStayingInTheBackground(WindowTestCase):
     def test_locks_after_the_idle_time_and_not_before(self):
         window = self.open_window(MAIL)
         with self.at_seconds_from_now(AUTO_LOCK_SECONDS - 1):
-            window.lock_if_idle()
+            window.lock_if_due()
             self.assertIsNotNone(window.vault_page)
             QTest.keyClick(window.vault_page.search, Qt.Key.Key_A)
         with self.at_seconds_from_now(AUTO_LOCK_SECONDS + 1):
-            window.lock_if_idle()
+            window.lock_if_due()
             self.assertIsNotNone(window.vault_page)
         with self.at_seconds_from_now(2 * AUTO_LOCK_SECONDS):
-            window.lock_if_idle()
+            window.lock_if_due()
         self.assertIsNone(window.vault_page)
 
     def test_a_key_press_after_the_idle_time_locks_instead_of_extending(self):
@@ -273,7 +281,7 @@ class TestStayingInTheBackground(WindowTestCase):
     def test_the_idle_check_locks_even_with_a_dialog_open(self):
         window = self.open_window(MAIL)
         window._idle_check.start(50)
-        with patch("src.valhalla.app.window.AUTO_LOCK_SECONDS", 0.1):
+        with self.at_seconds_from_now(AUTO_LOCK_SECONDS + 1):
             window.vault_page.edit_button.click()
         self.assertIsNone(window.vault_page)
 
@@ -284,10 +292,6 @@ class TestStayingInTheBackground(WindowTestCase):
         QTest.keyClick(window.unlock_page.password, Qt.Key.Key_Escape)
         self.assertFalse(window.isVisible())
         self.assertEqual(window.unlock_page.password.text(), "")
-
-    @staticmethod
-    def at_seconds_from_now(seconds):
-        return patch("src.valhalla.app.window.time.monotonic", return_value=time.monotonic() + seconds)
 
     def test_enter_hides_the_window_but_a_copy_button_does_not(self):
         window = self.open_window(MAIL)
@@ -303,6 +307,122 @@ class TestStayingInTheBackground(WindowTestCase):
         self.assertFalse(window.isVisible())
         window.bring_to_front()
         self.assertTrue(window.isVisible())
+
+
+class TestSettings(WindowTestCase):
+
+    def open_window_with(self, **settings) -> MainWindow:
+        SettingsStore(self.store.path).save(Settings(**settings))
+        return self.open_window(MAIL)
+
+    def test_changes_apply_at_once_and_after_a_restart(self):
+        window = self.open_window(MAIL)
+
+        def change():
+            dialog = window.vault_page.findChild(SettingsDialog)
+            dialog.auto_lock.setValue(1)
+            dialog.clear_clipboard.setValue(30)
+            dialog.accept()
+
+        QTimer.singleShot(50, change)
+        window.vault_page.settings_requested.emit()
+        self.assertEqual(window.vault_page.message.text(), "Settings saved.")
+        window.vault_page.copy_field("password")
+        self.assertIn("30 seconds", window.vault_page.message.text())
+        self.assertEqual(window._clipboard._timer.interval(), 30_000)
+        self.assertEqual(MainWindow(self.store).settings, Settings(auto_lock_minutes=1, clear_clipboard_seconds=30))
+        with self.at_seconds_from_now(61):
+            window.lock_if_due()
+        self.assertIsNone(window.vault_page)
+
+    def test_cancel_changes_nothing(self):
+        window = self.open_window(MAIL)
+
+        def cancel():
+            dialog = window.vault_page.findChild(SettingsDialog)
+            dialog.auto_lock.setValue(1)
+            dialog.reject()
+
+        QTimer.singleShot(50, cancel)
+        window.vault_page.settings_requested.emit()
+        self.assertEqual(window.settings, Settings())
+        self.assertFalse(SettingsStore(self.store.path).path.exists())
+
+    def test_locking_closes_the_settings(self):
+        window = self.open_window(MAIL)
+        QTimer.singleShot(50, window.lock)
+        window.vault_page.settings_requested.emit()
+        self.assertIsNone(window.vault_page)
+
+    def test_asks_for_the_password_again_even_while_in_use(self):
+        window = self.open_window_with(password_again_hours=1, auto_lock_minutes=60)
+        for minutes in (30, 59):
+            with self.at_seconds_from_now(minutes * 60):
+                QTest.keyClick(window.vault_page.search, Qt.Key.Key_A)
+                self.assertIsNotNone(window.vault_page)
+        with self.at_seconds_from_now(3601):
+            QTest.keyClick(window.vault_page.search, Qt.Key.Key_A)
+        self.assertIsNone(window.vault_page)
+
+    def test_asking_again_waits_for_an_open_dialog_but_the_idle_lock_does_not(self):
+        window = self.open_window_with(password_again_hours=1, auto_lock_minutes=60)
+
+        def keep_typing_past_the_limit():
+            name = window.vault_page.findChild(EntryDialog).name
+            with self.at_seconds_from_now(59 * 60):
+                QTest.keyClick(name, Qt.Key.Key_A)
+            with self.at_seconds_from_now(3601):
+                QTest.keyClick(name, Qt.Key.Key_B)
+            self.assertIsNotNone(window.vault_page)
+            with self.at_seconds_from_now(3601 + 3600):
+                window.lock_if_due()
+
+        QTimer.singleShot(50, keep_typing_past_the_limit)
+        window.vault_page.edit_button.click()
+        self.assertIsNone(window.vault_page)
+
+    def test_locking_with_windows_can_be_turned_off(self):
+        window = self.open_window_with(lock_with_windows=False)
+        window.on_windows_locked()
+        self.assertIsNotNone(window.vault_page)
+        window.save_settings(Settings())
+        window.on_windows_locked()
+        self.assertIsNone(window.vault_page)
+
+    def test_a_damaged_or_out_of_range_file_means_defaults_and_a_message(self):
+        path = SettingsStore(self.store.path).path
+        for content in ("not json", '{"auto_lock_minutes": 100000}', '{"clear_clipboard_seconds": 0}',
+                        '{"hotkey_letter": "VV"}'):
+            with self.subTest(content=content), patch.object(QSystemTrayIcon, "showMessage") as message:
+                path.write_text(content)
+                self.assertEqual(MainWindow(self.store).settings, Settings())
+                message.assert_called_once()
+                self.assertEqual(path.read_text(), content)
+
+    def test_settings_from_a_newer_version_keep_the_known_ones(self):
+        SettingsStore(self.store.path).path.write_text(json.dumps({"auto_lock_minutes": 9, "from_the_future": 1}))
+        self.assertEqual(MainWindow(self.store).settings, Settings(auto_lock_minutes=9))
+
+    def test_a_failed_save_keeps_the_dialog_open_and_the_old_settings(self):
+        window = self.open_window(MAIL)
+        dialog = SettingsDialog(window.settings, window.save_settings, False, window.vault_page)
+        dialog.show()
+        dialog.auto_lock.setValue(60)
+        with patch("src.valhalla.app.settings_store.os.replace", side_effect=OSError("disk full")):
+            dialog.accept()
+        self.assertTrue(dialog.isVisible())
+        self.assertIn("disk full", dialog.error.text())
+        self.assertEqual(window.settings, Settings())
+
+    def test_only_a_changed_letter_replaces_the_hotkey(self):
+        window = self.open_window(MAIL)
+        window.replace_hotkey = Mock(side_effect=SettingsError("taken"))
+        window.save_settings(Settings(auto_lock_minutes=2))
+        window.replace_hotkey.assert_not_called()
+        with self.assertRaises(SettingsError):
+            window.save_settings(Settings(hotkey_letter="K"))
+        self.assertEqual(window.settings, Settings(auto_lock_minutes=2))
+        self.assertEqual(SettingsStore(self.store.path).load(), window.settings)
 
 
 class TestSingleInstance(WindowTestCase):

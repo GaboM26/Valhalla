@@ -15,7 +15,7 @@ kernel32.GlobalLock.argtypes, kernel32.GlobalLock.restype = [wintypes.HANDLE], c
 kernel32.GlobalUnlock.argtypes = [wintypes.HANDLE]
 
 app = QApplication([])
-clipboard = SecretClipboard()
+clipboard = SecretClipboard(clear_after_seconds=120)
 clipboard.copy("secret")
 app.processEvents()
 assert user32.OpenClipboard(None)
