@@ -48,7 +48,21 @@ jobs:
           $inno = Start-Process "$env:RUNNER_TEMP/inno.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/ALLUSERS", "/DIR=$env:RUNNER_TEMP\inno" -Wait -PassThru
           if ($inno.ExitCode -ne 0) { throw "Inno Setup failed with exit code $($inno.ExitCode)" }
       - run: '& "$env:RUNNER_TEMP/inno/ISCC.exe" "/DAppVersion=2.0.$env:GITHUB_RUN_NUMBER" installer/valhalla.iss'
-      - run: installer/test_installer.ps1
+      - name: Check that the installer test refuses to run elsewhere
+        env:
+          LOCALAPPDATA: ${{ runner.temp }}\guard
+        run: |
+          function Refuses($why) {
+            try { tst/installer/test_installer.ps1 } catch { if ("$_" -like $why) { return } else { throw } }
+            throw "The installer test ran when it should have refused"
+          }
+          $vault = "$env:LOCALAPPDATA/Valhalla/vault.db"
+          New-Item -Force $vault -Value "a real vault" | Out-Null
+          Refuses "*already exists*"
+          $env:GITHUB_ACTIONS = ""
+          Refuses "*only runs on GitHub*"
+          if ((Get-Content $vault) -ne "a real vault") { throw "The vault was changed" }
+      - run: tst/installer/test_installer.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Valhalla-setup

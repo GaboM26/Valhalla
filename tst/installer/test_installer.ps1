@@ -1,10 +1,16 @@
-# Installs and removes programs in Program Files. Only for a throwaway machine such as CI.
+# Installs and removes Valhalla for real and writes a stand-in vault, so it only runs on GitHub's throwaway machines.
 $ErrorActionPreference = "Stop"
+if ($env:GITHUB_ACTIONS -ne "true" -or $env:RUNNER_ENVIRONMENT -ne "github-hosted") {
+    throw "This test only runs on GitHub's machines. It would replace your Valhalla."
+}
 $setup = "dist/Valhalla-setup.exe"
 $quiet = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
 $default = "$env:ProgramFiles\Valhalla"
 $custom = "C:\Custom folder\Valhalla"
 $vault = "$env:LOCALAPPDATA\Valhalla\vault.db"
+foreach ($path in $vault, $default, $custom) {
+    if (Test-Path $path) { throw "$path already exists. Nothing was changed." }
+}
 
 function Check($condition, $what) {
     if (-not $condition) { throw "Failed: $what" }
@@ -16,7 +22,7 @@ function Run($program, $arguments) {
 }
 
 New-Item -ItemType Directory -Force (Split-Path $vault) | Out-Null
-Set-Content $vault "stand-in for a vault"
+New-Item $vault -Value "stand-in for a vault" | Out-Null
 
 # A copy extracted by hand, with a library the new version doesn't have.
 Copy-Item -Recurse dist/Valhalla $default
