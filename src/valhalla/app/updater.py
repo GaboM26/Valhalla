@@ -1,3 +1,4 @@
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -14,6 +15,8 @@ RELEASES_URL = "https://github.com/GaboM26/Valhalla/releases"
 MAX_DESCRIPTION_BYTES = 10_000
 STALLED_AFTER_MS = 30_000
 START_CHECK_MS = 200
+TOO_LARGE = "tooLarge"
+DOWNLOAD_FOLDER = "valhalla-update-"
 
 
 class Updater(QObject):
@@ -51,6 +54,7 @@ class Updater(QObject):
 
     def _on_progress(self, reply: QNetworkReply, received: int, max_bytes: int):
         if received > max_bytes:
+            reply.setProperty(TOO_LARGE, True)
             reply.abort()
         elif self._progress is not None and self._progress.maximum() > 0:
             self._progress.setValue(received)
@@ -59,6 +63,8 @@ class Updater(QObject):
         reply.deleteLater()
         if self._progress.wasCanceled():
             self._finish()
+        elif reply.property(TOO_LARGE):
+            self._finish("The download is larger than it should be, so it was not installed.")
         elif reply.error() != QNetworkReply.NetworkError.NoError:
             self._finish(f"The update could not be downloaded: {reply.errorString()}")
         else:
@@ -81,8 +87,10 @@ class Updater(QObject):
 
     def _install(self, installer: bytes, release):
         signing.check_installer(installer, release)
-        path = Path(tempfile.gettempdir()) / "Valhalla-update" / "Valhalla-setup.exe"
-        path.parent.mkdir(exist_ok=True)
+        for leftover in Path(tempfile.gettempdir()).glob(f"{DOWNLOAD_FOLDER}*"):
+            shutil.rmtree(leftover, ignore_errors=True)
+        # A new folder, because the installer could load a file that someone left beside it.
+        path = Path(tempfile.mkdtemp(prefix=DOWNLOAD_FOLDER)) / "Valhalla-setup.exe"
         path.write_bytes(installer)
         self._installer_process = windows_installer.start(path)
         self._progress.setLabelText("Waiting for you to allow the installer…")

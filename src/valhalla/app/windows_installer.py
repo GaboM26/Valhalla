@@ -1,6 +1,7 @@
 import ctypes
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 # installer/valhalla.iss creates this once the user has allowed it to run as admin.
@@ -10,6 +11,8 @@ ERROR_ACCESS_DENIED = 5
 
 
 def start(installer: Path) -> subprocess.Popen:
+    if sys.platform != "win32":
+        raise OSError("updates need Windows")
     # Otherwise the installer, and the new version it starts, would load libraries from this version.
     ctypes.WinDLL("kernel32").SetDllDirectoryW(None)
     environment = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}

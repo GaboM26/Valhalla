@@ -22,7 +22,7 @@ INSTALLER = "Valhalla-setup.exe"
 
 
 def gh(*arguments) -> str:
-    return subprocess.run(["gh", *arguments], check=True, stdout=subprocess.PIPE, text=True).stdout
+    return subprocess.run(["gh", *arguments], check=True, stdout=subprocess.PIPE, encoding="utf-8").stdout
 
 
 def new_key():
@@ -31,6 +31,11 @@ def new_key():
     print("  " + base64.b64encode(key.private_bytes_raw()).decode("ascii"))
     print("Public key. It goes in src/valhalla/updates/signing.py and is safe to share:")
     print("  " + signing.public_key_of(key))
+
+
+def constant_on_github(name: str, path: str, sha: str) -> str:
+    file = json.loads(gh("api", f"repos/{REPOSITORY}/contents/{path}?ref={sha}"))
+    return re.search(rf'^{name} = "(.*)"$', base64.b64decode(file["content"]).decode("utf-8"), re.MULTILINE).group(1)
 
 
 def read_private_key() -> Ed25519PrivateKey:
@@ -47,17 +52,26 @@ def read_private_key() -> Ed25519PrivateKey:
 def publish():
     commit = json.loads(gh("api", f"repos/{REPOSITORY}/commits/main"))
     sha = commit["sha"]
-    file = json.loads(gh("api", f"repos/{REPOSITORY}/contents/src/valhalla/version.py?ref={sha}"))
-    version = re.search(r'VERSION = "([0-9.]+)"', base64.b64decode(file["content"]).decode("utf-8")).group(1)
+    version = constant_on_github("VERSION", "src/valhalla/version.py", sha)
+    # A build with another key would reject every later update, or accept someone else's.
+    if constant_on_github("PUBLIC_KEY", "src/valhalla/updates/signing.py", sha) != signing.PUBLIC_KEY:
+        sys.exit("PUBLIC_KEY on main differs from the one on this PC. Pull main. If you didn't change the key, "
+                 "find out who did before you release.")
     runs = json.loads(gh("api", f"repos/{REPOSITORY}/actions/workflows/tests.yml/runs"
                                 f"?head_sha={sha}&event=push&status=success"))["workflow_runs"]
     if not runs:
         sys.exit(f"The tests have not passed yet for the latest commit on main ({sha[:7]}).")
     released = json.loads(gh("api", f"repos/{REPOSITORY}/releases"))
-    if any(release["tag_name"] == f"v{version}" for release in released):
-        sys.exit(f"Version {version} is already released. Raise VERSION in src/valhalla/version.py first.")
+    for release in released:
+        if release["tag_name"] == f"v{version}":
+            sys.exit(f"An earlier attempt left an unfinished draft of {version}. Delete it on GitHub and try again."
+                     if release["draft"] else
+                     f"Version {version} is already released. Raise VERSION in src/valhalla/version.py first.")
 
     print(f"Version {version}, commit {sha[:7]}: {commit['commit']['message'].splitlines()[0]}")
+    previous = next((release["tag_name"] for release in released if not release["draft"]), None)
+    if previous:
+        print(f"Check what changed: https://github.com/{REPOSITORY}/compare/{previous}...{sha}")
     print("Everyone who clicks Check for updates will get this version.")
     key = read_private_key()
     with tempfile.TemporaryDirectory() as folder:

@@ -2,7 +2,7 @@ import os
 import tempfile
 import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QWidget
+from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QPushButton, QWidget
 
 from src.valhalla.app import updater as updater_module
 from src.valhalla.app.updater import Updater
@@ -38,11 +38,16 @@ class FakeGitHub(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.requested.append(self.path)
+        if self.path == self.server.hold:
+            self.server.released.wait(10)
         content = self.server.files.get(self.path)
         self.send_response(404 if content is None else 200)
         self.send_header("Content-Length", str(len(content or b"")))
-        self.end_headers()
-        self.wfile.write(content or b"")
+        try:
+            self.end_headers()
+            self.wfile.write(content or b"")
+        except ConnectionError:
+            pass
 
     def log_message(self, *_):
         pass
@@ -51,20 +56,20 @@ class FakeGitHub(BaseHTTPRequestHandler):
 class TestUpdater(unittest.TestCase):
 
     def setUp(self):
-        self.github = HTTPServer(("127.0.0.1", 0), FakeGitHub)
+        self.github = ThreadingHTTPServer(("127.0.0.1", 0), FakeGitHub)
         self.github.files, self.github.requested = {}, []
+        self.github.hold, self.github.released = None, threading.Event()
         threading.Thread(target=self.github.serve_forever, daemon=True).start()
         self.addCleanup(self.github.server_close)
         self.addCleanup(self.github.shutdown)
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.installer_path = Path(folder.name) / "Valhalla-update" / "Valhalla-setup.exe"
+        self.temp = Path(folder.name)
         self.windows = Mock()
         self.windows.has_started.return_value = False
         self.windows.start.return_value.poll.return_value = None
-        for target, replacement in (("windows_installer", self.windows),
-                                    ("tempfile", Mock(gettempdir=lambda: folder.name))):
-            patcher = patch.object(updater_module, target, replacement)
+        for patcher in (patch.object(updater_module, "windows_installer", self.windows),
+                        patch.object(tempfile, "tempdir", folder.name)):
             patcher.start()
             self.addCleanup(patcher.stop)
         patcher = patch.object(QApplication, "quit")
@@ -96,11 +101,13 @@ class TestUpdater(unittest.TestCase):
         self.windows.start.assert_not_called()
 
     def test_installs_a_newer_version_and_quits_once_the_installer_runs(self):
+        (self.temp / "valhalla-update-old").mkdir()
         self.publish(NEWER)
         self.updater.update()
         self.assertTrue(wait_for(lambda: self.windows.start.called, 5000))
-        self.windows.start.assert_called_once_with(self.installer_path)
-        self.assertEqual(self.installer_path.read_bytes(), INSTALLER)
+        [path], _ = self.windows.start.call_args
+        self.assertEqual(path.read_bytes(), INSTALLER)
+        self.assertEqual(list(self.temp.iterdir()), [path.parent])
         QTest.qWait(500)
         self.quit.assert_not_called()
         self.windows.has_started.return_value = True
@@ -114,18 +121,24 @@ class TestUpdater(unittest.TestCase):
         self.quit.assert_not_called()
 
     def test_never_starts_an_installer_that_cannot_be_trusted(self):
-        for problem, arguments in {"wrong key": {"key": Ed25519PrivateKey.generate()},
-                                   "same size, other contents": {"installer": INSTALLER[::-1]},
-                                   "cut off": {"installer": INSTALLER[:-1]},
-                                   "too long": {"installer": INSTALLER + b"!"}}.items():
+        for problem, arguments, explanation in (
+                ("wrong key", {"key": Ed25519PrivateKey.generate()}, "isn't signed"),
+                ("same size, other contents", {"installer": INSTALLER[::-1]}, "doesn't match"),
+                ("cut off", {"installer": INSTALLER[:-1]}, "doesn't match"),
+                ("too long", {"installer": INSTALLER + b"!"}, "larger than it should be")):
             with self.subTest(problem):
                 self.publish(NEWER, **arguments)
                 self.updater.update()
-                self.message()
+                self.assertIn(explanation, self.message())
                 self.window.findChild(QMessageBox).close()
                 QTest.qWait(50)
                 self.windows.start.assert_not_called()
-                self.assertFalse(self.installer_path.exists())
+                self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_a_huge_description_is_refused(self):
+        self.github.files = {DESCRIPTION_PATH: b"x" * (updater_module.MAX_DESCRIPTION_BYTES + 1)}
+        self.updater.update()
+        self.assertIn("larger than it should be", self.message())
 
     def test_explains_a_failed_download_and_can_try_again(self):
         self.updater.update()
@@ -136,10 +149,19 @@ class TestUpdater(unittest.TestCase):
         self.updater.update()
         self.assertIn("latest version", self.message())
 
-    def test_cancel_stops_quietly(self):
+    def test_cancel_stops_quietly_at_any_point(self):
         self.publish(NEWER)
-        self.updater.update()
-        self.window.findChild(QProgressDialog).cancel()
-        QTest.qWait(300)
-        self.assertEqual(self.window.findChildren(QMessageBox), [])
-        self.windows.start.assert_not_called()
+        for path in (DESCRIPTION_PATH, INSTALLER_PATH):
+            with self.subTest(path):
+                self.github.hold = path
+                self.github.released.clear()
+                self.github.requested.clear()
+                self.updater.update()
+                self.assertTrue(wait_for(lambda: path in self.github.requested, 5000))
+                self.window.findChild(QProgressDialog).findChild(QPushButton).click()
+                # The answer never comes, so only a real abort can end the update.
+                self.assertTrue(wait_for(lambda: not self.window.findChildren(QProgressDialog), 2000))
+                self.github.released.set()
+                QTest.qWait(200)
+                self.assertEqual(self.window.findChildren(QMessageBox), [])
+                self.windows.start.assert_not_called()
