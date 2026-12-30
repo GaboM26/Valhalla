@@ -57,7 +57,8 @@ $app.WaitForExit()
 
 $aside = "$default\_previous_version"
 Set-Content "$default\_internal\old.txt" "old version"
-Check ((Run "dist/Valhalla-setup-failing.exe" $quiet) -ne 0) "reports a failed update"
+$failing = "dist/Valhalla-setup-failing.exe"
+Check ((Run $failing $quiet) -in 4, 5) "reports a failed update"
 Check (Test-Path "$default\_internal\old.txt") "puts the old version back"
 Check ((Run "$default\Valhalla.exe" "--smoke-test") -eq 0) "old version still works"
 Check (-not (Test-Path $aside)) "failed update leaves nothing aside"
@@ -72,6 +73,32 @@ Check ((Run "$default\Valhalla.exe" "--smoke-test") -eq 0) "installed version st
 $lock.Close()
 Check ((Run $setup $quiet) -eq 0) "updates once the leftover is free"
 Check (-not (Test-Path $aside)) "cleans up the leftover"
+
+# Antivirus holding a new file while Setup tries to put the old version back.
+$release = "$env:TEMP\release-lock"
+$antivirus = Start-Job -ArgumentList "$default\_internal\new.txt", $release {
+    param($file, $release)
+    while (-not $held) { try { $held = [IO.File]::Open($file, "Open", "Read", "None") } catch { Start-Sleep -Milliseconds 5 } }
+    while (-not (Test-Path $release)) { Start-Sleep -Milliseconds 100 }
+    $held.Close()
+}
+while ($antivirus.State -ne "Running") { Start-Sleep -Milliseconds 100 }
+Start-Sleep 3
+Set-Content "$default\_internal\old.txt" "old version"
+Check ((Run $failing $quiet) -in 4, 5) "reports a failed update with a locked file"
+Check (-not (Test-Path "$default\Valhalla.exe")) "never mixes old and new files"
+Check ((Test-Path "$aside\Valhalla.exe") -and (Test-Path "$aside\_internal\old.txt")) "keeps the whole old version aside"
+Set-Content $release ""
+Wait-Job $antivirus -Timeout 30 | Out-Null
+Check ((Run $failing $quiet) -in 4, 5) "reports a second failed update"
+Check (Test-Path "$default\_internal\old.txt") "puts the old version back the second time"
+Check ((Run "$default\Valhalla.exe" "--smoke-test") -eq 0) "old version works after two failed updates"
+
+# A power cut between moving the program and its libraries.
+New-Item -ItemType Directory $aside | Out-Null
+Move-Item "$default\Valhalla.exe" $aside
+Check ((Run $setup $quiet) -eq 0) "recovers when only the program was moved"
+Check (-not (Test-Path "$default\_internal\old.txt")) "leaves no old libraries behind"
 
 # What a power cut halfway through copying leaves behind.
 New-Item -ItemType Directory $aside | Out-Null

@@ -86,19 +86,35 @@ begin
     mbError, MB_RETRYCANCEL, IDCANCEL) = IDRETRY;
 end;
 
-procedure PutOldVersionBack;
+// Restores the program last. If that isn't possible, the next run recovers from what is still aside.
+function TryToPutOldVersionBack: Boolean;
 begin
-  if DirExists(AsidePath + '\_internal') then
-  begin
-    DelTree(LibrariesPath, True, True, True);
-    RenameFile(AsidePath + '\_internal', LibrariesPath);
-  end;
+  Result := True;
   if FileExists(AsidePath + '\Valhalla.exe') then
   begin
-    DeleteFile(ProgramPath);
-    RenameFile(AsidePath + '\Valhalla.exe', ProgramPath);
+    Result := not FileExists(ProgramPath) or DeleteFile(ProgramPath);
+    if Result and DirExists(AsidePath + '\_internal') then
+      Result := (not DirExists(LibrariesPath) or DelTree(LibrariesPath, True, True, True))
+        and RenameFile(AsidePath + '\_internal', LibrariesPath);
+    Result := Result and RenameFile(AsidePath + '\Valhalla.exe', ProgramPath);
   end;
-  RemoveDir(AsidePath);
+  if Result then
+    RemoveDir(AsidePath);
+end;
+
+// Antivirus programs often hold new files for a moment.
+procedure PutOldVersionBack;
+var
+  Attempt: Integer;
+begin
+  for Attempt := 1 to 10 do
+  begin
+    if TryToPutOldVersionBack then
+      exit;
+    Sleep(500);
+  end;
+  SuppressibleMsgBox('The old version could not be put back because its files are in use. Your vault is safe. Run this installer again to repair Valhalla.',
+    mbError, MB_OK, IDOK);
 end;
 
 // Fails if Valhalla was started after the check, because Windows doesn't move a folder with files in use.
@@ -120,8 +136,13 @@ begin
       PutOldVersionBack;
   end
   // An earlier update was cut off, for example by a power cut. The old version is still aside.
-  else if FileExists(AsidePath + '\Valhalla.exe') and DirExists(AsidePath + '\_internal') then
-    Result := not DirExists(LibrariesPath) or DelTree(LibrariesPath, True, True, True);
+  else if FileExists(AsidePath + '\Valhalla.exe') and DirExists(LibrariesPath) then
+  begin
+    if DirExists(AsidePath + '\_internal') then
+      Result := DelTree(LibrariesPath, True, True, True)
+    else
+      Result := RenameFile(LibrariesPath, AsidePath + '\_internal');
+  end;
   OldVersionIsAside := Result;
 end;
 
