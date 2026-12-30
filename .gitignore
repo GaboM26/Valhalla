@@ -6,3 +6,6 @@ bin/
 build/
 dist/
 *.db
+# Local notes and generated graphs. The slash keeps src/valhalla/vault tracked.
+/vault/
+/graphify-out/
