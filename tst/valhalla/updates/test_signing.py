@@ -1,7 +1,8 @@
+import base64
 import json
 import unittest
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from src.valhalla.updates import signing
 from src.valhalla.updates.signing import UntrustedUpdateError
@@ -13,6 +14,9 @@ RELEASE = signing.describe(INSTALLER, "2.10.0")
 
 
 class TestSigning(unittest.TestCase):
+
+    def test_the_built_in_key_is_usable(self):
+        Ed25519PublicKey.from_public_bytes(base64.b64decode(signing.PUBLIC_KEY, validate=True))
 
     def test_a_signed_release_can_be_read_back(self):
         self.assertEqual(signing.read_signed(signing.sign(RELEASE, KEY), PUBLIC_KEY), RELEASE)

@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from src.valhalla.models.release import Release
 
 # Changing this strands every installed copy: they only accept updates signed with the key they were built with.
-PUBLIC_KEY = ""
+PUBLIC_KEY = "dh+qQHkBi+Gqq61788GeAYZRe9hY58N277YEGV1giNs="
 
 
 class UntrustedUpdateError(Exception):
