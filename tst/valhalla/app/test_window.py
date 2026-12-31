@@ -1,8 +1,10 @@
+import gc
 import json
 import os
 import tempfile
 import time
 import unittest
+import weakref
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -10,9 +12,19 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtTest import QSignalSpy, QTest
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QLineEdit, QMessageBox, QSystemTrayIcon
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QSystemTrayIcon,
+)
 
-from src.valhalla.app import main
+from src.valhalla import language
+from src.valhalla.app import app_language, main
 from src.valhalla.app.dialogs import ChangeMasterPasswordDialog, EntryDialog, SettingsDialog
 from src.valhalla.app.settings_store import SettingsError, SettingsStore
 from src.valhalla.app.single_instance import SingleInstance
@@ -37,6 +49,14 @@ class WindowTestCase(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.store = VaultStore(Path(folder.name) / "vault.db")
         QApplication.clipboard().clear()
+        # These tests check English text, also on a PC in another language.
+        self.set_system_languages("en-US")
+        self.addCleanup(app_language.apply, language.ENGLISH)
+
+    def set_system_languages(self, *tags):
+        patcher = patch.object(app_language.QLocale, "uiLanguages", return_value=list(tags))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def open_window(self, *entries) -> MainWindow:
         return self.open_window_on(Vault.create(self.store, MASTER_PASSWORD), *entries)
@@ -514,6 +534,95 @@ class TestSettings(WindowTestCase):
         self.assertLess(timer.remainingTime(), 25_000)
         window.save_settings(Settings(clear_clipboard_seconds=300))
         self.assertLess(timer.remainingTime(), 25_000)
+
+
+class TestLanguage(WindowTestCase):
+
+    @staticmethod
+    def choose_language(window, code):
+        def choose():
+            dialog = window.vault_page.findChild(SettingsDialog)
+            dialog.language.setCurrentIndex(dialog.language.findData(code))
+            dialog.accept()
+
+        QTimer.singleShot(50, choose)
+        window.vault_page.settings_requested.emit()
+
+    @staticmethod
+    def tray_texts(window):
+        return [action.text() for action in window.tray.contextMenu().actions()]
+
+    def test_a_new_language_applies_at_once_and_after_a_restart(self):
+        window = self.open_window(MAIL)
+        self.choose_language(window, "es")
+        self.assertIs(window.currentWidget(), window.vault_page)
+        self.assertEqual(window.count(), 2)
+        self.assertEqual(window.vault_page.edit_button.text(), "Editar")
+        self.assertEqual(window.vault_page.message.text(), "Ajustes guardados.")
+        self.assertEqual(window.vault_page.list.count(), 1)
+        self.assertEqual(self.tray_texts(window), ["Abrir", "Bloquear", "Salir"])
+        window.lock()
+        self.assertEqual(window.unlock_page.password.placeholderText(), "Contraseña maestra")
+        self.assertEqual(window.unlock_page.submit.text(), "Desbloquear")
+        self.submit(window, "wrong password")
+        self.assertEqual(window.unlock_page.message.text(), "La contraseña maestra es incorrecta o la bóveda está dañada.")
+
+        app_language.apply(language.ENGLISH)
+        restarted = MainWindow(self.store)
+        self.assertEqual(self.tray_texts(restarted), ["Abrir", "Bloquear", "Salir"])
+
+    def test_going_back_to_english(self):
+        window = self.open_window_with_language("fr")
+        self.assertEqual(window.vault_page.edit_button.text(), "Modifier")
+        self.choose_language(window, "en")
+        self.assertEqual(window.vault_page.edit_button.text(), "Edit")
+        self.assertEqual(self.buttons_of(EntryDialog(window.vault_page.vault, MAIL)), {"Save", "Cancel"})
+
+    def test_qt_buttons_are_translated(self):
+        window = self.open_window_with_language("es")
+        self.assertEqual(self.buttons_of(EntryDialog(window.vault_page.vault, MAIL)), {"Guardar", "Cancelar"})
+
+    def test_changing_the_language_does_not_postpone_the_password_limit(self):
+        SettingsStore(self.store.path).save(Settings(auto_lock_minutes=60, password_again_hours=1))
+        window = self.open_window(MAIL)
+        with self.at_seconds_from_now(1800):
+            self.choose_language(window, "fr")
+        with self.at_seconds_from_now(3601):
+            window.lock_if_due()
+        self.assertIsNone(window.vault_page)
+
+    def test_locking_after_a_change_releases_the_vault(self):
+        window = self.open_window(MAIL)
+        vault = weakref.ref(window.vault_page.vault)
+        self.choose_language(window, "fr")
+        window.lock()
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        gc.collect()
+        self.assertIsNone(vault())
+
+    def test_follows_the_system_unless_a_language_is_chosen(self):
+        for tags, expected in ((["fr-CA", "en-US"], "Ouvrir"), (["de-DE"], "Open"), (["en-GB", "es-ES"], "Open")):
+            with self.subTest(tags):
+                self.set_system_languages(*tags)
+                self.assertEqual(self.tray_texts(MainWindow(self.store))[0], expected)
+        SettingsStore(self.store.path).save(Settings(language="es"))
+        self.assertEqual(self.tray_texts(MainWindow(self.store))[0], "Abrir")
+
+    def test_an_unknown_language_keeps_the_other_settings(self):
+        window = self.open_window_with_language("xx", auto_lock_minutes=9)
+        self.assertEqual(window.settings.auto_lock_minutes, 9)
+        self.assertEqual(window.vault_page.edit_button.text(), "Edit")
+        saved = []
+        SettingsDialog(window.settings, saved.append, False).accept()
+        self.assertEqual(saved, [Settings(auto_lock_minutes=9)])
+
+    def open_window_with_language(self, code, **settings) -> MainWindow:
+        SettingsStore(self.store.path).save(Settings(language=code, **settings))
+        return self.open_window(MAIL)
+
+    @staticmethod
+    def buttons_of(dialog) -> set:
+        return {button.text().replace("&", "") for button in dialog.findChild(QDialogButtonBox).buttons()}
 
 
 class TestSingleInstance(WindowTestCase):

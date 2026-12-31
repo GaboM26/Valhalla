@@ -4,6 +4,8 @@ from typing import Annotated, ClassVar, List, Literal, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, SecretStr, ValidationError
 
+from src.valhalla.language import tr
+
 # Saving is the only thing that turns entries into JSON, and it needs the real value.
 Secret = Annotated[SecretStr, PlainSerializer(SecretStr.get_secret_value, when_used="json")]
 
@@ -18,9 +20,13 @@ class _Model(BaseModel):
 
 
 class _Contents(_Model):
-    label: ClassVar[str]
+    english_label: ClassVar[str]
     # In the order the app should prefer when copying.
     credentials: ClassVar[Tuple[str, ...]]
+
+    @classmethod
+    def label(cls) -> str:
+        return tr(cls.english_label)
 
     @classmethod
     def field_names(cls) -> List[str]:
@@ -28,7 +34,7 @@ class _Contents(_Model):
 
     @classmethod
     def field_label(cls, name: str) -> str:
-        return cls.model_fields[name].title
+        return tr(cls.model_fields[name].title)
 
     @classmethod
     def is_secret(cls, name: str) -> bool:
@@ -40,7 +46,7 @@ class _Contents(_Model):
 
 
 class Login(_Contents):
-    label = "Login"
+    english_label = "Login"
     credentials = ("password",)
 
     kind: Literal["login"] = "login"
@@ -50,7 +56,7 @@ class Login(_Contents):
 
 
 class ApiCredential(_Contents):
-    label = "API credentials"
+    english_label = "API credentials"
     credentials = ("client_secret", "api_key", "client_id")
 
     kind: Literal["api"] = "api"
@@ -61,7 +67,7 @@ class ApiCredential(_Contents):
 
 
 class SecretKey(_Contents):
-    label = "Secret key"
+    english_label = "Secret key"
     credentials = ("key",)
 
     kind: Literal["key"] = "key"
@@ -79,9 +85,9 @@ class Entry(_Model):
 
     def require_complete(self):
         if not self.name.strip():
-            raise InvalidEntryError("Give the entry a name.")
+            raise InvalidEntryError(tr("Give the entry a name."))
         if not any(self.contents.reveal(name) for name in self.contents.credentials):
-            raise InvalidEntryError("Fill in at least one credential.")
+            raise InvalidEntryError(tr("Fill in at least one credential."))
 
     def to_bytes(self) -> bytes:
         # The warnings would print the values they complain about.
@@ -94,4 +100,5 @@ class Entry(_Model):
         except ValidationError:
             pass
         # Raised outside the handler, so it doesn't carry the original error, which holds the decrypted entry.
-        raise InvalidEntryError("This vault has entries from another Valhalla version. Update the app to open it.")
+        raise InvalidEntryError(tr("This vault has entries from another Valhalla version. "
+                                   "Update the app to open it."))

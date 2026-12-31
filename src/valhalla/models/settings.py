@@ -4,6 +4,7 @@ AUTO_LOCK_MINUTES = (1, 60)
 PASSWORD_AGAIN_HOURS = (0, 24)
 CLEAR_CLIPBOARD_SECONDS = (10, 300)
 HOTKEY_PREFIX = "Ctrl+Alt+"
+SYSTEM_LANGUAGE = "system"
 
 
 class Settings(BaseModel):
@@ -18,3 +19,5 @@ class Settings(BaseModel):
     clear_clipboard_seconds: int = Field(120, ge=CLEAR_CLIPBOARD_SECONDS[0], le=CLEAR_CLIPBOARD_SECONDS[1])
     lock_with_windows: bool = True
     hotkey_letter: str = Field("V", pattern=r"^[A-Z]$")
+    # Any text is accepted, so a language this version lacks doesn't reset the other settings.
+    language: str = SYSTEM_LANGUAGE

@@ -7,6 +7,7 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequ
 from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QWidget
 
 from src.valhalla.app import windows_installer
+from src.valhalla.language import tr
 from src.valhalla.updates import signing
 from src.valhalla.updates.signing import UntrustedUpdateError
 from src.valhalla.version import VERSION
@@ -36,7 +37,7 @@ class Updater(QObject):
     def update(self):
         if self._progress is not None:
             return
-        self._progress = QProgressDialog("Checking for updates…", "Cancel", 0, 0, self._window)
+        self._progress = QProgressDialog(tr("Checking for updates…"), tr("Cancel"), 0, 0, self._window)
         self._progress.setWindowTitle("Valhalla")
         self._progress.setWindowModality(Qt.WindowModality.WindowModal)
         self._progress.setAutoClose(False)
@@ -64,23 +65,23 @@ class Updater(QObject):
         if self._progress.wasCanceled():
             self._finish()
         elif reply.property(TOO_LARGE):
-            self._finish("The download is larger than it should be, so it was not installed.")
+            self._finish(tr("The download is larger than it should be, so it was not installed."))
         elif reply.error() != QNetworkReply.NetworkError.NoError:
-            self._finish(f"The update could not be downloaded: {reply.errorString()}")
+            self._finish(tr("The update could not be downloaded: {error}", error=reply.errorString()))
         else:
             try:
                 on_success(reply.readAll().data())
             except UntrustedUpdateError as error:
                 self._finish(str(error))
             except OSError as error:
-                self._finish(f"The update could not be started: {error}")
+                self._finish(tr("The update could not be started: {error}", error=error))
 
     def _on_description(self, data: bytes):
         release = signing.read_signed(data, self._public_key)
         if not release.is_newer_than(VERSION):
-            self._finish(f"You have the latest version ({VERSION}).")
+            self._finish(tr("You have the latest version ({version}).", version=VERSION))
             return
-        self._progress.setLabelText(f"Downloading version {release.version}…")
+        self._progress.setLabelText(tr("Downloading version {version}…", version=release.version))
         self._progress.setMaximum(release.size)
         self._get(f"download/v{release.version}/Valhalla-setup.exe", release.size,
                   lambda installer: self._install(installer, release))
@@ -93,7 +94,7 @@ class Updater(QObject):
         path = Path(tempfile.mkdtemp(prefix=DOWNLOAD_FOLDER)) / "Valhalla-setup.exe"
         path.write_bytes(installer)
         self._installer_process = windows_installer.start(path)
-        self._progress.setLabelText("Waiting for you to allow the installer…")
+        self._progress.setLabelText(tr("Waiting for you to allow the installer…"))
         self._progress.setCancelButton(None)
         self._progress.setMaximum(0)
         self._start_check.start()
@@ -104,7 +105,7 @@ class Updater(QObject):
             self._finish()
             QApplication.quit()
         elif self._installer_process.poll() is not None:
-            self._finish("The update was not installed.")
+            self._finish(tr("The update was not installed."))
 
     def _finish(self, message: str = ""):
         self._start_check.stop()

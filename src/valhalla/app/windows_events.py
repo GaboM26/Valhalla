@@ -5,6 +5,7 @@ from typing import Callable
 from PySide6.QtCore import QAbstractNativeEventFilter, QObject, Signal
 
 from src.valhalla.app.settings_store import SettingsError
+from src.valhalla.language import tr
 from src.valhalla.models.settings import HOTKEY_PREFIX
 
 WM_HOTKEY = 0x0312
@@ -42,7 +43,8 @@ class WindowsEvents(QObject):
         """Keeps the old hotkey unless the new one is free and commit succeeds."""
         new_id = next(hotkey_id for hotkey_id in HOTKEY_IDS if hotkey_id != self.hotkey_id)
         if not _register_hotkey(new_id, letter):
-            raise SettingsError(f"{HOTKEY_PREFIX}{letter} is used by another program. Choose another letter.")
+            raise SettingsError(tr("{shortcut} is used by another program. Choose another letter.",
+                                   shortcut=HOTKEY_PREFIX + letter))
         try:
             commit()
         except BaseException:

@@ -6,6 +6,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from src.valhalla.language import tr
 from src.valhalla.models.release import Release
 
 # Changing this strands every installed copy: they only accept updates signed with the key they were built with.
@@ -44,9 +45,10 @@ def read_signed(data: bytes, public_key: str) -> Release:
         key.verify(base64.b64decode(signed.signature, validate=True), signed.release.encode("utf-8"))
         return Release.model_validate_json(signed.release)
     except (ValidationError, InvalidSignature, binascii.Error, ValueError) as error:
-        raise UntrustedUpdateError("The update isn't signed by Valhalla's maker, so it was not installed.") from error
+        raise UntrustedUpdateError(tr("The update isn't signed by Valhalla's maker, so it was not installed.")) from error
 
 
 def check_installer(installer: bytes, release: Release):
     if describe(installer, release.version) != release:
-        raise UntrustedUpdateError("The downloaded installer doesn't match the signed release, so it was not installed.")
+        raise UntrustedUpdateError(tr("The downloaded installer doesn't match the signed release, "
+                                      "so it was not installed."))

@@ -272,7 +272,7 @@ class TestEntry(unittest.TestCase):
     def test_every_field_has_a_label(self):
         for contents in (Login, ApiCredential, SecretKey):
             for name in contents.field_names():
-                with self.subTest(contents=contents.label, field=name):
+                with self.subTest(contents=contents.label(), field=name):
                     self.assertTrue(contents.field_label(name))
 
     def test_printing_an_entry_hides_its_secrets(self):

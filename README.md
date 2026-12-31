@@ -28,11 +28,13 @@ The first start asks you to choose a master password of at least 12 characters. 
 | Type, then Enter | Find an entry, copy its main secret and hide |
 | Copy buttons | Copy another field |
 | Esc | Hide |
-| More > Settings | Change the times below, the shortcut and when Valhalla locks |
+| More > Settings | Change the language, the times below, the shortcut and when Valhalla locks |
 
 Valhalla stays in the tray. By default, it locks 5 minutes after you last used it and when you lock
 Windows, and clears copied values after 120 seconds. It can also ask for the master password again a set number of hours
 after you unlock. Copied values are always kept out of the Windows clipboard history.
+
+Valhalla speaks English, Spanish and French. It follows the Windows language until you choose one in the settings.
 
 ## Back up
 Your entries are only in `%LOCALAPPDATA%\Valhalla\vault.db`. Use **More > Back up** and keep the copy
@@ -56,7 +58,13 @@ pip install -r requirements.txt
 python -m src.valhalla.app.main --vault dev.db
 python -m unittest discover tst
 ```
-Run these from the repository root. To package the app on Windows:
+Run these from the repository root.
+
+To add a language, copy `src/valhalla/languages/es.json` to a file named after the new language's code, such as `de.json`,
+and translate the name and the text on the right. The tests check that nothing is missing. Qt translates its own buttons,
+and the smoke test fails if it doesn't have that language.
+
+To package the app on Windows:
 ```sh
 pip install --require-hashes -r requirements-build.txt
 pyinstaller valhalla.spec

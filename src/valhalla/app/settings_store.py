@@ -3,6 +3,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from src.valhalla.language import tr
 from src.valhalla.models.settings import Settings
 
 
@@ -22,8 +23,8 @@ class SettingsStore:
         except FileNotFoundError:
             return Settings()
         except (OSError, ValidationError) as error:
-            raise SettingsError("Your settings could not be read, so Valhalla is using the defaults. "
-                                "Check them in More > Settings.") from error
+            raise SettingsError(tr("Your settings could not be read, so Valhalla is using the defaults. "
+                                   "Check them in More > Settings.")) from error
 
     def save(self, settings: Settings):
         partial = self.path.with_name(self.path.name + ".partial")
@@ -34,4 +35,4 @@ class SettingsStore:
                 os.fsync(file.fileno())
             os.replace(partial, self.path)
         except OSError as error:
-            raise SettingsError(f"The settings could not be saved: {error}") from error
+            raise SettingsError(tr("The settings could not be saved: {error}", error=error)) from error
