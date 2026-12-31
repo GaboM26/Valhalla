@@ -25,6 +25,6 @@ def run(app) -> int:
         works = works and not window.windowIcon().isNull() and QSslSocket.supportsSsl()
         if sys.platform == "win32":
             from src.valhalla.app.windows_events import WindowsEvents
-            events = WindowsEvents(app, int(window.winId()))
+            events = WindowsEvents(app, int(window.winId()), window.settings.hotkey_letter)
             works = works and events.hotkey_registered and events.watches_session
     return 0 if works else 1

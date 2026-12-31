@@ -8,11 +8,12 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 from src.valhalla.app import smoke_test
 from src.valhalla.app.single_instance import SingleInstance
 from src.valhalla.app.window import MainWindow
+from src.valhalla.models.settings import HOTKEY_PREFIX
 from src.valhalla.vault.store import VaultStore
 
 ON_WINDOWS = sys.platform == "win32"
 if ON_WINDOWS:
-    from src.valhalla.app.windows_events import HOTKEY_TEXT, WindowsEvents, let_running_copy_take_focus
+    from src.valhalla.app.windows_events import WindowsEvents, let_running_copy_take_focus
 
 
 def default_vault_path() -> Path:
@@ -21,11 +22,13 @@ def default_vault_path() -> Path:
 
 
 def connect_windows_events(app: QApplication, window: MainWindow):
-    events = WindowsEvents(app, int(window.winId()), window)
+    events = WindowsEvents(app, int(window.winId()), window.settings.hotkey_letter, window)
     events.hotkey_pressed.connect(window.toggle)
-    events.session_locked.connect(window.lock)
+    events.session_locked.connect(window.on_windows_locked)
+    window.windows_events = events
     if not events.hotkey_registered:
-        window.tray.showMessage("Valhalla", f"{HOTKEY_TEXT} is used by another program. Open Valhalla from here.")
+        window.tray.showMessage("Valhalla", f"{HOTKEY_PREFIX}{window.settings.hotkey_letter} is used by another program. "
+                                           "Open Valhalla from here.")
     if not events.watches_session:
         window.tray.showMessage("Valhalla", "Valhalla can't tell when Windows locks. Lock it from here before you leave.")
 

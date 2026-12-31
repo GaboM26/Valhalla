@@ -28,15 +28,17 @@ The first start asks you to choose a master password of at least 12 characters. 
 | Type, then Enter | Find an entry, copy its main secret and hide |
 | Copy buttons | Copy another field |
 | Esc | Hide |
+| More > Settings | Change the times below, the shortcut and when Valhalla locks |
 
-Valhalla stays in the tray. It locks 5 minutes after you last used it and when you lock Windows.
-Copied values are cleared after 120 seconds and kept out of the Windows clipboard history.
+Valhalla stays in the tray. By default, it locks 5 minutes after you last used it and when you lock
+Windows, and clears copied values after 120 seconds. It can also ask for the master password again a set number of hours
+after you unlock. Copied values are always kept out of the Windows clipboard history.
 
 ## Back up
 Your entries are only in `%LOCALAPPDATA%\Valhalla\vault.db`. Use **More > Back up** and keep the copy
 somewhere else. To restore, quit Valhalla and put a copy of the backup at that path. A backup opens with the
 master password it had when you made it. To look inside one first, start `Valhalla.exe --vault <path>`; changes you
-make there are saved to that file only.
+make there are saved to that file only. Backups don't include your settings, which are in `vault.db.settings.json`.
 
 ## Security
 - Valhalla goes online only when you choose **Check for updates**, and then only to GitHub. It installs an update only if
@@ -45,6 +47,7 @@ make there are saved to that file only.
 - Each entry is encrypted with ChaCha20-Poly1305, names and usernames included. Changes to stored data are detected.
 - Changing the master password creates a new vault key and encrypts every entry again.
 - Someone who can write to the file can delete entries or restore an older copy without being noticed.
+- Settings are not encrypted. Someone who can write to that file can change them, but only within the limits Valhalla allows.
 - Nothing protects an unlocked vault from malware running as you.
 
 ## Develop

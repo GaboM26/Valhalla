@@ -1,7 +1,11 @@
+import string
+from typing import Callable, Tuple
+
 from pydantic import SecretStr
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -9,14 +13,23 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
+    QSpinBox,
 )
 
+from src.valhalla.app.settings_store import SettingsError
 from src.valhalla.models.entry import Entry, InvalidEntryError
+from src.valhalla.models.settings import (
+    AUTO_LOCK_MINUTES,
+    CLEAR_CLIPBOARD_SECONDS,
+    HOTKEY_PREFIX,
+    PASSWORD_AGAIN_HOURS,
+    Settings,
+)
 from src.valhalla.vault.crypto import DamagedEntryError, VaultCryptoError
 from src.valhalla.vault.store import VaultStoreError
 from src.valhalla.vault.vault import Vault
 
-EXPECTED_ERRORS = (VaultCryptoError, VaultStoreError, InvalidEntryError)
+EXPECTED_ERRORS = (VaultCryptoError, VaultStoreError, InvalidEntryError, SettingsError)
 
 
 def password_input() -> QLineEdit:
@@ -129,3 +142,45 @@ class ChangeMasterPasswordDialog(FormDialog):
         except DamagedEntryError as error:
             raise InvalidEntryError("Some entries are damaged. Lock and unlock the vault, then choose "
                                     "More > Remove damaged entries before changing the password.") from error
+
+
+class SettingsDialog(FormDialog):
+
+    def __init__(self, settings: Settings, save: Callable[[Settings], None], on_windows: bool, parent=None):
+        super().__init__("Settings", parent)
+        self._save = save
+        self.auto_lock = _number_input(settings.auto_lock_minutes, AUTO_LOCK_MINUTES, " min")
+        self.password_again = _number_input(settings.password_again_hours, PASSWORD_AGAIN_HOURS, " h")
+        self.password_again.setSpecialValueText("Off")
+        self.password_again.setToolTip(f"Up to {PASSWORD_AGAIN_HOURS[1]} hours, counted from when you unlock, "
+                                       "even while you use Valhalla.")
+        self.clear_clipboard = _number_input(settings.clear_clipboard_seconds, CLEAR_CLIPBOARD_SECONDS, " s")
+        self.clear_clipboard.setSingleStep(10)
+        self.lock_with_windows = QCheckBox("Lock when Windows locks", checked=settings.lock_with_windows)
+        self.hotkey = QComboBox()
+        for letter in string.ascii_uppercase:
+            self.hotkey.addItem(HOTKEY_PREFIX + letter, letter)
+        self.hotkey.setCurrentIndex(self.hotkey.findData(settings.hotkey_letter))
+
+        self.form.addRow("Lock when not used for", self.auto_lock)
+        self.form.addRow("Always ask for the password after", self.password_again)
+        self.form.addRow("Clear copied values after", self.clear_clipboard)
+        if on_windows:
+            self.form.addRow(self.lock_with_windows)
+            self.form.addRow("Shortcut", self.hotkey)
+            self.form.addRow(QLabel("If your keyboard has AltGr, the shortcut also replaces AltGr with that letter.",
+                                    wordWrap=True))
+        self.add_footer()
+
+    def save(self):
+        self._save(Settings(auto_lock_minutes=self.auto_lock.value(),
+                            password_again_hours=self.password_again.value(),
+                            clear_clipboard_seconds=self.clear_clipboard.value(),
+                            lock_with_windows=self.lock_with_windows.isChecked(),
+                            hotkey_letter=self.hotkey.currentData()))
+
+
+def _number_input(value: int, limits: Tuple[int, int], suffix: str) -> QSpinBox:
+    return QSpinBox(minimum=limits[0], maximum=limits[1], value=value, suffix=suffix,
+                    correctionMode=QSpinBox.CorrectionMode.CorrectToNearestValue,
+                    toolTip=f"{limits[0]} to {limits[1]}{suffix}")

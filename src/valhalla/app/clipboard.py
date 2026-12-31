@@ -1,8 +1,6 @@
 from PySide6.QtCore import QMimeData, QObject, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 
-CLEAR_AFTER_SECONDS = 120
-
 # Windows reads these to keep a value out of clipboard history, cloud sync and clipboard managers.
 WINDOWS_PRIVACY_FORMATS = (
     "ExcludeClipboardContentFromMonitorProcessing",
@@ -15,10 +13,11 @@ DWORD_ZERO = bytes(4)
 class SecretClipboard(QObject):
     cleared = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, clear_after_seconds: int, parent=None):
         super().__init__(parent)
+        self.clear_after_seconds = clear_after_seconds
         self._copied = None
-        self._timer = QTimer(self, singleShot=True, interval=CLEAR_AFTER_SECONDS * 1000)
+        self._timer = QTimer(self, singleShot=True)
         self._timer.timeout.connect(self.clear)
         # Windows keeps the clipboard after the app exits.
         QGuiApplication.instance().aboutToQuit.connect(self.clear)
@@ -30,7 +29,12 @@ class SecretClipboard(QObject):
             data.setData(f'application/x-qt-windows-mime;value="{name}"', DWORD_ZERO)
         QGuiApplication.clipboard().setMimeData(data)
         self._copied = text
-        self._timer.start()
+        self._timer.start(self.clear_after_seconds * 1000)
+
+    def set_clear_after(self, seconds: int):
+        self.clear_after_seconds = seconds
+        if self._timer.isActive():
+            self._timer.start(min(self._timer.remainingTime(), seconds * 1000))
 
     def clear(self):
         self._timer.stop()
