@@ -23,6 +23,7 @@ from src.valhalla.app.dialogs import (
     password_input,
     run_dialog,
 )
+from src.valhalla.language import tr
 from src.valhalla.models.entry import ApiCredential, Entry, Login, SecretKey
 from src.valhalla.vault.store import VaultStore
 from src.valhalla.vault.vault import Vault
@@ -43,9 +44,7 @@ class UnlockPage(QWidget):
         self._creating = False
         self.intro = plain_label()
         self.password = password_input()
-        self.password.setPlaceholderText("Master password")
         self.confirmation = password_input()
-        self.confirmation.setPlaceholderText("Repeat master password")
         self.submit = QPushButton()
         self.message = plain_label()
         layout = QVBoxLayout(self)
@@ -64,6 +63,8 @@ class UnlockPage(QWidget):
 
     def reset(self):
         self.clear_passwords()
+        self.password.setPlaceholderText(tr("Master password"))
+        self.confirmation.setPlaceholderText(tr("Repeat master password"))
         self.message.clear()
         try:
             self._creating = self._store.load_header() is None
@@ -71,14 +72,14 @@ class UnlockPage(QWidget):
             self._creating = False
             self.message.setText(str(error))
         self.confirmation.setVisible(self._creating)
-        self.submit.setText("Create vault" if self._creating else "Unlock")
-        self.intro.setText("Choose a master password. It can't be recovered if you forget it."
-                           if self._creating else "Unlock your vault.")
+        self.submit.setText(tr("Create vault") if self._creating else tr("Unlock"))
+        self.intro.setText(tr("Choose a master password. It can't be recovered if you forget it.")
+                           if self._creating else tr("Unlock your vault."))
         self.password.setFocus()
 
     def _submit(self):
         if self._creating and self.password.text() != self.confirmation.text():
-            self.message.setText("The passwords don't match.")
+            self.message.setText(tr("The passwords don't match."))
             return
         open_vault = Vault.create if self._creating else Vault.open
         try:
@@ -99,18 +100,18 @@ class VaultPage(QWidget):
 
     def __init__(self, vault: Vault, clipboard: SecretClipboard):
         super().__init__()
-        self._vault = vault
+        self.vault = vault
         self._clipboard = clipboard
         self._copied_message = ""
-        self.search = QLineEdit(placeholderText="Search", clearButtonEnabled=True)
+        self.search = QLineEdit(placeholderText=tr("Search"), clearButtonEnabled=True)
         self.search.installEventFilter(self)
         self.list = QListWidget()
         self.details = plain_label()
-        self.copy_label = QLabel("Copy")
+        self.copy_label = QLabel(tr("Copy"))
         self.copy_buttons = QHBoxLayout()
         self.message = plain_label()
-        self.edit_button = QPushButton("Edit")
-        self.delete_button = QPushButton("Delete")
+        self.edit_button = QPushButton(tr("Edit"))
+        self.delete_button = QPushButton(tr("Delete"))
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.search)
@@ -136,19 +137,19 @@ class VaultPage(QWidget):
     def _build_actions(self) -> QHBoxLayout:
         add_menu = QMenu(self)
         for contents in (Login(), ApiCredential(), SecretKey()):
-            add_menu.addAction(contents.label,
+            add_menu.addAction(contents.label(),
                                lambda contents=contents: self._open_entry(Entry(contents=contents)))
         more_menu = QMenu(self)
-        more_menu.addAction("Change master password…", self._change_master_password)
-        more_menu.addAction("Back up…", self._back_up)
-        self.remove_damaged_action = more_menu.addAction("Remove damaged entries…", self._remove_damaged)
-        more_menu.addAction("Settings…", self.settings_requested.emit)
-        more_menu.addAction("Check for updates", self.update_requested.emit)
+        more_menu.addAction(tr("Change master password…"), self._change_master_password)
+        more_menu.addAction(tr("Back up…"), self._back_up)
+        self.remove_damaged_action = more_menu.addAction(tr("Remove damaged entries…"), self._remove_damaged)
+        more_menu.addAction(tr("Settings…"), self.settings_requested.emit)
+        more_menu.addAction(tr("Check for updates"), self.update_requested.emit)
         more_menu.addSeparator()
-        more_menu.addAction("Lock", self.lock_requested.emit)
+        more_menu.addAction(tr("Lock"), self.lock_requested.emit)
 
         actions = QHBoxLayout()
-        for text, menu in (("Add", add_menu), ("More", more_menu)):
+        for text, menu in ((tr("Add"), add_menu), (tr("More"), more_menu)):
             button = QPushButton(text)
             button.setMenu(menu)
             actions.addWidget(button)
@@ -170,7 +171,7 @@ class VaultPage(QWidget):
         previous = self.selected_entry()
         words = self.search.text().casefold().split()
         self.list.clear()
-        for entry in self._vault.entries():
+        for entry in self.vault.entries():
             searchable = " ".join([entry.name, *self._visible_fields(entry).values()]).casefold()
             if all(word in searchable for word in words):
                 item = QListWidgetItem(entry.name, self.list)
@@ -190,8 +191,8 @@ class VaultPage(QWidget):
     def copy_field(self, field: str):
         contents = self.selected_entry().contents
         self._clipboard.copy(contents.reveal(field))
-        self._copied_message = (f"{contents.field_label(field)} copied. "
-                                f"Clears in {self._clipboard.clear_after_seconds} seconds.")
+        self._copied_message = tr("Copied: {field}. Clears in {seconds} seconds.", field=contents.field_label(field),
+                                  seconds=self._clipboard.clear_after_seconds)
         self.message.setText(self._copied_message)
 
     def _clear_copied_message(self):
@@ -214,12 +215,12 @@ class VaultPage(QWidget):
         self.edit_button.setEnabled(entry is not None)
         self.delete_button.setEnabled(entry is not None)
         if entry is None:
-            self.details.setText("Nothing found." if self.search.text() else "No entries yet.")
+            self.details.setText(tr("Nothing found.") if self.search.text() else tr("No entries yet."))
             return
         lines = [f"{entry.contents.field_label(name)}: {value}" for name, value in self._visible_fields(entry).items()]
         # Notes often hold recovery codes, so they are only shown on request.
         if entry.notes.get_secret_value():
-            lines.append("Has notes. Choose Edit to read them.")
+            lines.append(tr("Has notes. Choose Edit to read them."))
         self.details.setText("\n".join(lines))
         for field in entry.contents.field_names():
             if entry.contents.reveal(field):
@@ -228,7 +229,7 @@ class VaultPage(QWidget):
                 self.copy_buttons.addWidget(button)
 
     def _open_entry(self, entry: Entry):
-        if run_dialog(EntryDialog(self._vault, entry, self)):
+        if run_dialog(EntryDialog(self.vault, entry, self)):
             self.refresh()
 
     def _edit(self):
@@ -236,30 +237,33 @@ class VaultPage(QWidget):
 
     def _delete(self):
         entry = self.selected_entry()
-        if confirm(f"Delete “{entry.name}”? This can't be undone.", self):
-            self._attempt(lambda: self._vault.delete(entry.id), "Entry deleted.")
+        if confirm(tr("Delete “{name}”? This can't be undone.", name=entry.name), self):
+            self._attempt(lambda: self.vault.delete(entry.id), tr("Entry deleted."))
 
     def _remove_damaged(self):
-        damaged = list(self._vault.damaged_entry_ids)
-        if confirm(f"Remove unreadable entries ({len(damaged)})? A backup may still have them.", self):
-            self._attempt(lambda: [self._vault.delete(entry_id) for entry_id in damaged], "Damaged entries removed.")
-            self.remove_damaged_action.setVisible(bool(self._vault.damaged_entry_ids))
+        damaged = list(self.vault.damaged_entry_ids)
+        if confirm(tr("Remove unreadable entries ({count})? A backup may still have them.", count=len(damaged)), self):
+            self._attempt(lambda: [self.vault.delete(entry_id) for entry_id in damaged],
+                          tr("Damaged entries removed."))
+            self.remove_damaged_action.setVisible(bool(self.vault.damaged_entry_ids))
 
     def _change_master_password(self):
-        if run_dialog(ChangeMasterPasswordDialog(self._vault, self)):
-            self.message.setText("Master password changed.")
+        if run_dialog(ChangeMasterPasswordDialog(self.vault, self)):
+            self.message.setText(tr("Master password changed."))
 
     def _back_up(self):
-        destination, _ = QFileDialog.getSaveFileName(self, "Back up vault", "valhalla-backup.db", "Vault (*.db)")
+        destination, _ = QFileDialog.getSaveFileName(self, tr("Back up vault"), "valhalla-backup.db",
+                                                     tr("Vault") + " (*.db)")
         # The vault can lock while the file dialog is open.
         if destination and isValid(self):
-            self._attempt(lambda: self._vault.backup(destination), "Backup saved. It opens with this master password.")
+            self._attempt(lambda: self.vault.backup(destination),
+                          tr("Backup saved. It opens with this master password."))
 
     def _report_damage(self):
-        damaged = len(self._vault.damaged_entry_ids)
+        damaged = len(self.vault.damaged_entry_ids)
         self.remove_damaged_action.setVisible(damaged > 0)
         if damaged:
-            self.message.setText(f"Damaged entries that can't be shown: {damaged}.")
+            self.message.setText(tr("Damaged entries that can't be shown: {count}.", count=damaged))
 
     def _attempt(self, action, success: str):
         try:

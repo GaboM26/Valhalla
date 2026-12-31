@@ -1,7 +1,10 @@
 analysis = Analysis(
     ["src/valhalla/app/main.py"],
     pathex=["."],
-    datas=[("src/valhalla/app/valhalla.ico", "src/valhalla/app")],
+    datas=[
+        ("src/valhalla/app/valhalla.ico", "src/valhalla/app"),
+        ("src/valhalla/languages/*.json", "src/valhalla/languages"),
+    ],
 )
 executable = EXE(
     PYZ(analysis.pure),

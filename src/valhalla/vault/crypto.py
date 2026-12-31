@@ -7,6 +7,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
+from src.valhalla.language import tr
 from src.valhalla.models.header import KdfParams, VaultHeader
 
 FORMAT_VERSION = 1
@@ -24,7 +25,8 @@ class VaultCryptoError(Exception):
 
 class WeakMasterPasswordError(VaultCryptoError):
     def __init__(self):
-        super().__init__(f"The master password needs at least {MIN_MASTER_PASSWORD_LENGTH} characters.")
+        super().__init__(tr("The master password needs at least {length} characters.",
+                            length=MIN_MASTER_PASSWORD_LENGTH))
 
 
 class UnsupportedVaultError(VaultCryptoError):
@@ -33,12 +35,12 @@ class UnsupportedVaultError(VaultCryptoError):
 
 class UnlockError(VaultCryptoError):
     def __init__(self):
-        super().__init__("Wrong master password, or the vault is damaged.")
+        super().__init__(tr("Wrong master password, or the vault is damaged."))
 
 
 class DamagedEntryError(VaultCryptoError):
     def __init__(self, entry_id):
-        super().__init__(f"Entry {entry_id} is damaged and can't be decrypted.")
+        super().__init__(tr("Entry {entry_id} is damaged and can't be decrypted.", entry_id=entry_id))
         self.entry_id = entry_id
 
 
@@ -81,7 +83,7 @@ def generate_vault_key() -> VaultKey:
 
 def unlock(header: VaultHeader, master_password: str) -> VaultKey:
     if header.format_version != FORMAT_VERSION:
-        raise UnsupportedVaultError(f"Vault format {header.format_version} is not supported.")
+        raise UnsupportedVaultError(tr("Vault format {version} is not supported.", version=header.format_version))
     # The header is untrusted until the key unwraps, so its cost must be bounded first.
     _require_acceptable(header.kdf)
     context = _header_context(header.vault_id, header.format_version, header.kdf, header.salt)
@@ -94,7 +96,7 @@ def unlock(header: VaultHeader, master_password: str) -> VaultKey:
 
 def _require_acceptable(kdf: KdfParams):
     if not kdf.is_acceptable():
-        raise UnsupportedVaultError("The vault's key derivation settings are outside the safe range.")
+        raise UnsupportedVaultError(tr("The vault's key derivation settings are outside the safe range."))
 
 
 # The same accented character can be typed as different code points on different systems.

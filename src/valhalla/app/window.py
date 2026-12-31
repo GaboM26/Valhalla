@@ -5,11 +5,13 @@ from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QStackedWidget, QSystemTrayIcon
 
+from src.valhalla.app import app_language
 from src.valhalla.app.clipboard import SecretClipboard
 from src.valhalla.app.dialogs import SettingsDialog, run_dialog
 from src.valhalla.app.pages import UnlockPage, VaultPage
 from src.valhalla.app.settings_store import SettingsError, SettingsStore
 from src.valhalla.app.updater import Updater
+from src.valhalla.language import tr
 from src.valhalla.models.settings import HOTKEY_PREFIX, Settings
 from src.valhalla.vault.store import VaultStore
 from src.valhalla.vault.vault import Vault
@@ -32,6 +34,7 @@ class MainWindow(QStackedWidget):
         except SettingsError as error:
             self.settings = Settings()
             self._settings_problem = str(error)
+        app_language.apply(self.settings.language)
         # Set by main.py on Windows, the only place with a hotkey.
         self.windows_events = None
         self._clipboard = SecretClipboard(self.settings.clear_clipboard_seconds, self)
@@ -49,14 +52,18 @@ class MainWindow(QStackedWidget):
 
         self.tray = QSystemTrayIcon(self.windowIcon(), self, toolTip="Valhalla")
         self._tray_menu = QMenu()
-        self._tray_menu.addAction("Open", self.bring_to_front)
-        self._tray_menu.addAction("Lock", self.lock)
-        self._tray_menu.addAction("Quit", QApplication.quit)
+        self._fill_tray_menu()
         self.tray.setContextMenu(self._tray_menu)
         self.tray.activated.connect(self._on_tray_activated)
         self.tray.show()
         if self._settings_problem:
             self.tray.showMessage("Valhalla", self._settings_problem)
+
+    def _fill_tray_menu(self):
+        self._tray_menu.clear()
+        self._tray_menu.addAction(tr("Open"), self.bring_to_front)
+        self._tray_menu.addAction(tr("Lock"), self.lock)
+        self._tray_menu.addAction(tr("Quit"), QApplication.quit)
 
     def lock(self):
         self._idle_check.stop()
@@ -145,13 +152,31 @@ class MainWindow(QStackedWidget):
 
     def _open_settings(self):
         dialog = SettingsDialog(self.settings, self.save_settings, self.windows_events is not None, self.vault_page)
+        previous_language = self.settings.language
         if run_dialog(dialog):
-            message = "Settings saved."
+            if self.settings.language != previous_language:
+                self._change_language()
+            message = tr("Settings saved.")
             if self._hotkey_is_missing():
-                message += f" {HOTKEY_PREFIX}{self.settings.hotkey_letter} is still used by another program."
+                message += " " + tr("{shortcut} is still used by another program.",
+                                    shortcut=HOTKEY_PREFIX + self.settings.hotkey_letter)
             self.vault_page.message.setText(message)
 
+    # The unlock page needs nothing here: it sets its text whenever the vault locks.
+    def _change_language(self):
+        app_language.apply(self.settings.language)
+        self._fill_tray_menu()
+        old_page = self.vault_page
+        self._show_vault_page(old_page.vault)
+        self.removeWidget(old_page)
+        old_page.deleteLater()
+
     def _show_vault(self, vault: Vault):
+        self._show_vault_page(vault)
+        self._last_activity = self._unlocked_at = time.monotonic()
+        self._idle_check.start()
+
+    def _show_vault_page(self, vault: Vault):
         self.vault_page = VaultPage(vault, self._clipboard)
         self.vault_page.lock_requested.connect(self.lock)
         self.vault_page.settings_requested.connect(self._open_settings)
@@ -163,5 +188,3 @@ class MainWindow(QStackedWidget):
         self.addWidget(self.vault_page)
         self.setCurrentWidget(self.vault_page)
         self.vault_page.search.setFocus()
-        self._last_activity = self._unlocked_at = time.monotonic()
-        self._idle_check.start()

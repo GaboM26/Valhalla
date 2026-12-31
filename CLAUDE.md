@@ -23,11 +23,14 @@ CI uses Python 3.10 and runs the tests on Windows and Linux. The `test_windows_*
 - `vault/` has no UI code. `crypto.py` does the encryption, `store.py` reads and writes SQLite and only ever sees ciphertext, and `vault.py` (`Vault`) combines them into an unlocked vault.
 - `models/` holds the entry types, the settings and their limits, the vault header and the signed release description.
 - `app/` is the Qt interface. `MainWindow` switches between `UnlockPage` and `VaultPage`, and owns locking, the tray icon, the clipboard and the updater.
+- `language.py` translates text with `tr()`. It has no Qt, so every layer can use it. `app/app_language.py` picks the language and loads Qt's own translations.
 - `updates/signing.py` signs and checks releases. It is shared by the app (`app/updater.py`) and the release tool (`tools/release.py`).
 
 **Keys.** The master password goes through Argon2id to get a key that unwraps a random vault key, which encrypts each entry with ChaCha20-Poly1305. The vault and entry ids are authenticated with each entry. Changing the master password makes a new vault key and vault id and re-encrypts everything in one transaction. Writes check the vault id, so another session with the old key can't corrupt the file.
 
 **Locking** means dropping every reference to the `Vault`. Anything new that holds a `Vault` or a decrypted entry must be released in `MainWindow.lock`.
+
+**Text.** Wrap everything a user sees in `tr("Text with {name}", name=...)`, called when it is shown and not at import. The English text is the key in `languages/*.json`, so adding or changing text means updating every file there, which `test_language.py` checks. It can't notice text that was never wrapped. Messages that name a menu, such as "More > Settings", must match the translated menu.
 
 **Updating.** The app downloads `update.json` from the latest GitHub release, checks its signature against `PUBLIC_KEY`, downloads the installer and checks its hash. It stays open until the installer creates the `ValhallaSetupStarted` mutex, which means the admin prompt was accepted.
 

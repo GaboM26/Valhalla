@@ -16,7 +16,9 @@ from PySide6.QtWidgets import (
     QSpinBox,
 )
 
+from src.valhalla.app import app_language
 from src.valhalla.app.settings_store import SettingsError
+from src.valhalla.language import tr
 from src.valhalla.models.entry import Entry, InvalidEntryError
 from src.valhalla.models.settings import (
     AUTO_LOCK_MINUTES,
@@ -82,26 +84,26 @@ class FormDialog(QDialog):
 class EntryDialog(FormDialog):
 
     def __init__(self, vault: Vault, entry: Entry, parent=None):
-        super().__init__(entry.contents.label, parent)
+        super().__init__(entry.contents.label(), parent)
         self._vault = vault
         self._entry = entry
         self.name = QLineEdit(entry.name)
-        self.form.addRow("Name", self.name)
+        self.form.addRow(tr("Name"), self.name)
         self.inputs = {}
         for field in entry.contents.field_names():
             self.inputs[field] = password_input() if entry.contents.is_secret(field) else QLineEdit()
             self.inputs[field].setText(entry.contents.reveal(field))
             self.form.addRow(entry.contents.field_label(field), self.inputs[field])
-        show_secrets = QCheckBox("Show secrets")
+        show_secrets = QCheckBox(tr("Show secrets"))
         show_secrets.toggled.connect(self._show_secrets)
         self.form.addRow(show_secrets)
         self.notes = QPlainTextEdit(entry.notes.get_secret_value())
-        self.form.addRow("Notes", self.notes)
+        self.form.addRow(tr("Notes"), self.notes)
         self.add_footer()
         self._unchanged = self._edited_entry()
 
     def reject(self):
-        if self._edited_entry() == self._unchanged or confirm("Discard your changes?", self):
+        if self._edited_entry() == self._unchanged or confirm(tr("Discard your changes?"), self):
             super().reject()
 
     def save(self):
@@ -122,53 +124,58 @@ class EntryDialog(FormDialog):
 class ChangeMasterPasswordDialog(FormDialog):
 
     def __init__(self, vault: Vault, parent=None):
-        super().__init__("Change master password", parent)
+        super().__init__(tr("Change master password"), parent)
         self._vault = vault
         self.current = password_input()
         self.new = password_input()
         self.confirmation = password_input()
-        self.form.addRow("Current", self.current)
-        self.form.addRow("New", self.new)
-        self.form.addRow("Repeat new", self.confirmation)
-        warning = QLabel("Older backups still open with the old password.", wordWrap=True)
+        self.form.addRow(tr("Current"), self.current)
+        self.form.addRow(tr("New"), self.new)
+        self.form.addRow(tr("Repeat new"), self.confirmation)
+        warning = QLabel(tr("Older backups still open with the old password."), wordWrap=True)
         self.form.addRow(warning)
         self.add_footer()
 
     def save(self):
         if self.new.text() != self.confirmation.text():
-            raise InvalidEntryError("The new passwords don't match.")
+            raise InvalidEntryError(tr("The new passwords don't match."))
         try:
             self._vault.change_master_password(self.current.text(), self.new.text())
         except DamagedEntryError as error:
-            raise InvalidEntryError("Some entries are damaged. Lock and unlock the vault, then choose "
-                                    "More > Remove damaged entries before changing the password.") from error
+            raise InvalidEntryError(tr("Some entries are damaged. Lock and unlock the vault, then choose "
+                                       "More > Remove damaged entries before changing the password.")) from error
 
 
 class SettingsDialog(FormDialog):
 
     def __init__(self, settings: Settings, save: Callable[[Settings], None], on_windows: bool, parent=None):
-        super().__init__("Settings", parent)
+        super().__init__(tr("Settings"), parent)
         self._save = save
+        self.language = QComboBox()
+        for code, name in app_language.choices().items():
+            self.language.addItem(name, code)
+        self.language.setCurrentIndex(max(0, self.language.findData(settings.language)))
         self.auto_lock = _number_input(settings.auto_lock_minutes, AUTO_LOCK_MINUTES, " min")
         self.password_again = _number_input(settings.password_again_hours, PASSWORD_AGAIN_HOURS, " h")
-        self.password_again.setSpecialValueText("Off")
-        self.password_again.setToolTip(f"Up to {PASSWORD_AGAIN_HOURS[1]} hours, counted from when you unlock, "
-                                       "even while you use Valhalla.")
+        self.password_again.setSpecialValueText(tr("Off"))
+        self.password_again.setToolTip(tr("Up to {hours} hours, counted from when you unlock, "
+                                          "even while you use Valhalla.", hours=PASSWORD_AGAIN_HOURS[1]))
         self.clear_clipboard = _number_input(settings.clear_clipboard_seconds, CLEAR_CLIPBOARD_SECONDS, " s")
         self.clear_clipboard.setSingleStep(10)
-        self.lock_with_windows = QCheckBox("Lock when Windows locks", checked=settings.lock_with_windows)
+        self.lock_with_windows = QCheckBox(tr("Lock when Windows locks"), checked=settings.lock_with_windows)
         self.hotkey = QComboBox()
         for letter in string.ascii_uppercase:
             self.hotkey.addItem(HOTKEY_PREFIX + letter, letter)
         self.hotkey.setCurrentIndex(self.hotkey.findData(settings.hotkey_letter))
 
-        self.form.addRow("Lock when not used for", self.auto_lock)
-        self.form.addRow("Always ask for the password after", self.password_again)
-        self.form.addRow("Clear copied values after", self.clear_clipboard)
+        self.form.addRow(tr("Language"), self.language)
+        self.form.addRow(tr("Lock when not used for"), self.auto_lock)
+        self.form.addRow(tr("Always ask for the password after"), self.password_again)
+        self.form.addRow(tr("Clear copied values after"), self.clear_clipboard)
         if on_windows:
             self.form.addRow(self.lock_with_windows)
-            self.form.addRow("Shortcut", self.hotkey)
-            self.form.addRow(QLabel("If your keyboard has AltGr, the shortcut also replaces AltGr with that letter.",
+            self.form.addRow(tr("Shortcut"), self.hotkey)
+            self.form.addRow(QLabel(tr("If your keyboard has AltGr, the shortcut also replaces AltGr with that letter."),
                                     wordWrap=True))
         self.add_footer()
 
@@ -177,10 +184,11 @@ class SettingsDialog(FormDialog):
                             password_again_hours=self.password_again.value(),
                             clear_clipboard_seconds=self.clear_clipboard.value(),
                             lock_with_windows=self.lock_with_windows.isChecked(),
-                            hotkey_letter=self.hotkey.currentData()))
+                            hotkey_letter=self.hotkey.currentData(),
+                            language=self.language.currentData()))
 
 
 def _number_input(value: int, limits: Tuple[int, int], suffix: str) -> QSpinBox:
     return QSpinBox(minimum=limits[0], maximum=limits[1], value=value, suffix=suffix,
                     correctionMode=QSpinBox.CorrectionMode.CorrectToNearestValue,
-                    toolTip=f"{limits[0]} to {limits[1]}{suffix}")
+                    toolTip=tr("{lowest} to {highest}", lowest=limits[0], highest=limits[1]) + suffix)

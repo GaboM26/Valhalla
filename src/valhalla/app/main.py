@@ -5,10 +5,11 @@ from pathlib import Path
 from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
-from src.valhalla.app import smoke_test
+from src.valhalla.app import app_language, smoke_test
 from src.valhalla.app.single_instance import SingleInstance
 from src.valhalla.app.window import MainWindow
-from src.valhalla.models.settings import HOTKEY_PREFIX
+from src.valhalla.language import tr
+from src.valhalla.models.settings import HOTKEY_PREFIX, SYSTEM_LANGUAGE
 from src.valhalla.vault.store import VaultStore
 
 ON_WINDOWS = sys.platform == "win32"
@@ -27,10 +28,11 @@ def connect_windows_events(app: QApplication, window: MainWindow):
     events.session_locked.connect(window.on_windows_locked)
     window.windows_events = events
     if not events.hotkey_registered:
-        window.tray.showMessage("Valhalla", f"{HOTKEY_PREFIX}{window.settings.hotkey_letter} is used by another program. "
-                                           "Open Valhalla from here.")
+        window.tray.showMessage("Valhalla", tr("{shortcut} is used by another program. Open Valhalla from here.",
+                                               shortcut=HOTKEY_PREFIX + window.settings.hotkey_letter))
     if not events.watches_session:
-        window.tray.showMessage("Valhalla", "Valhalla can't tell when Windows locks. Lock it from here before you leave.")
+        window.tray.showMessage("Valhalla", tr("Valhalla can't tell when Windows locks. "
+                                               "Lock it from here before you leave."))
 
 
 def main() -> int:
@@ -41,6 +43,8 @@ def main() -> int:
     app = QApplication(sys.argv[:1])
     if arguments.smoke_test:
         return smoke_test.run(app)
+    # Until the window reads the saved choice.
+    app_language.apply(SYSTEM_LANGUAGE)
 
     instance = SingleInstance(arguments.vault)
     if ON_WINDOWS:
@@ -48,8 +52,8 @@ def main() -> int:
     if not instance.claim():
         if instance.signal_running_copy():
             return 0
-        QMessageBox.warning(None, "Valhalla", "Valhalla is already running but isn't responding. "
-                                              "Close it in Task Manager and try again.")
+        QMessageBox.warning(None, "Valhalla", tr("Valhalla is already running but isn't responding. "
+                                                 "Close it in Task Manager and try again."))
         return 1
 
     app.setQuitOnLastWindowClosed(not QSystemTrayIcon.isSystemTrayAvailable())

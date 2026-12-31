@@ -5,6 +5,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path, PurePath
 from typing import Callable, Dict, Optional, Tuple
 
+from src.valhalla.language import tr
 from src.valhalla.models.header import KdfParams, VaultHeader
 
 SCHEMA = (
@@ -37,7 +38,7 @@ class VaultStoreError(Exception):
 
 class VaultChangedError(VaultStoreError):
     def __init__(self):
-        super().__init__("The master password was changed elsewhere. Lock and unlock the vault again.")
+        super().__init__(tr("The master password was changed elsewhere. Lock and unlock the vault again."))
 
 
 class VaultStore:
@@ -60,10 +61,10 @@ class VaultStore:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         except OSError as error:
-            raise VaultStoreError(f"Can't create the vault folder: {error}") from error
+            raise VaultStoreError(tr("Can't create the vault folder: {error}", error=error)) from error
         with self._transaction(mode="rwc") as connection:
             if self._read_header(connection) is not None:
-                raise VaultStoreError(f"A vault already exists at {self.path}.")
+                raise VaultStoreError(tr("A vault already exists at {path}.", path=self.path))
             for statement in SCHEMA:
                 connection.execute(statement)
             self._write_header(connection, header)
@@ -92,7 +93,7 @@ class VaultStore:
         destination = Path(destination)
         partial = destination.with_name(destination.name + ".partial")
         if self.path.resolve() in (destination.resolve(), partial.resolve()):
-            raise VaultStoreError("Choose a different file for the backup.")
+            raise VaultStoreError(tr("Choose a different file for the backup."))
         try:
             # The transaction keeps other sessions from writing during the copy. SQLite itself never
             # opens the destination, because many network shares lack the locking it needs.
@@ -101,7 +102,7 @@ class VaultStore:
                 _copy_durably(self.path, partial)
             os.replace(partial, destination)
         except OSError as error:
-            raise VaultStoreError(f"The backup failed: {error}") from error
+            raise VaultStoreError(tr("The backup failed: {error}", error=error)) from error
         finally:
             _remove_quietly(partial)
 
@@ -122,7 +123,7 @@ class VaultStore:
                     raise
                 connection.execute("COMMIT")
         except sqlite3.Error as error:
-            raise VaultStoreError(f"Can't use the vault file: {error}") from error
+            raise VaultStoreError(tr("Can't use the vault file: {error}", error=error)) from error
 
     def _require_vault(self, connection, vault_id: str):
         if self._require_header(connection).vault_id != vault_id:
@@ -131,12 +132,12 @@ class VaultStore:
     def _require_header(self, connection) -> VaultHeader:
         header = self._read_header(connection)
         if header is None:
-            raise VaultStoreError(f"There is no vault in {self.path}.")
+            raise VaultStoreError(tr("There is no vault in {path}.", path=self.path))
         return header
 
     def _require_healthy(self, connection):
         if connection.execute("PRAGMA quick_check").fetchone() != ("ok",):
-            raise VaultStoreError("The vault file is damaged, so it was not backed up.")
+            raise VaultStoreError(tr("The vault file is damaged, so it was not backed up."))
         self._require_header(connection)
         self._read_entries(connection)
 
@@ -149,7 +150,7 @@ class VaultStore:
         if row is None:
             return None
         if tuple(map(type, row)) != HEADER_COLUMN_TYPES:
-            raise VaultStoreError("The vault file is damaged.")
+            raise VaultStoreError(tr("The vault file is damaged."))
         vault_id, format_version, iterations, lanes, memory_kib, salt, wrapped_key = row
         return VaultHeader(vault_id, format_version, KdfParams(iterations, lanes, memory_kib), salt, wrapped_key)
 
@@ -163,7 +164,7 @@ class VaultStore:
     def _read_entries(connection) -> SealedEntries:
         entries = dict(connection.execute("SELECT id, sealed FROM entries"))
         if not all(type(sealed) is bytes for sealed in entries.values()):
-            raise VaultStoreError("The vault file is damaged.")
+            raise VaultStoreError(tr("The vault file is damaged."))
         return entries
 
 
