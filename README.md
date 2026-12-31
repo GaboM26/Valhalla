@@ -8,8 +8,8 @@ inside. Heimdall kept an eye on all, and all warriors within would wait until ju
 or Ragnarok, when they would go defend the allfather. Essentially, valhalla would only
 be destroyed, and emptied, when Ragnarok came.
 
-This is the less poetic, more useful version: a small Windows pop-up that keeps your passwords
-and API credentials in an encrypted file on your computer.
+This is the less poetic, more useful version: a small Windows pop-up that keeps your passwords,
+API credentials and secret keys in an encrypted file on your computer.
 
 ## Install
 Download `Valhalla-setup.exe` from the [latest release](https://github.com/GaboM26/Valhalla/releases/latest) and run it.
