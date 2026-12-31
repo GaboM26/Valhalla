@@ -25,6 +25,7 @@ The first start asks you to choose a master password of at least 12 characters. 
 | Do this | To |
 |---|---|
 | Ctrl+Alt+V | Show or hide Valhalla from anywhere |
+| Ctrl+Alt+Shift+V | Add a login from anywhere |
 | Type, then Enter | Find an entry, copy its main secret and hide |
 | Copy buttons | Copy another field |
 | Esc | Hide |
@@ -35,6 +36,13 @@ Windows, and clears copied values after 120 seconds. It can also ask for the mas
 after you unlock. Copied values are always kept out of the Windows clipboard history.
 
 Valhalla speaks English, Spanish and French. It follows the Windows language until you choose one in the settings.
+
+A new login can get a generated password. After you save it, press Enter to copy the password and hide Valhalla.
+
+## Import from a browser
+Export your passwords from Chrome, Edge or Firefox to a file, then choose **More > Import from browser**. Logins you
+already have are left out, so importing twice is harmless. The exported file is not encrypted: anyone who opens it can
+read your passwords. Valhalla offers to delete it if it could read every login, but can't remove copies that a backup or cloud folder made.
 
 ## Back up
 Your entries are only in `%LOCALAPPDATA%\Valhalla\vault.db`. Use **More > Back up** and keep the copy

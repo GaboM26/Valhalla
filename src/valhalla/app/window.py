@@ -12,7 +12,7 @@ from src.valhalla.app.pages import UnlockPage, VaultPage
 from src.valhalla.app.settings_store import SettingsError, SettingsStore
 from src.valhalla.app.updater import Updater
 from src.valhalla.language import tr
-from src.valhalla.models.settings import HOTKEY_PREFIX, Settings
+from src.valhalla.models.settings import Settings
 from src.valhalla.vault.store import VaultStore
 from src.valhalla.vault.vault import Vault
 
@@ -35,7 +35,7 @@ class MainWindow(QStackedWidget):
             self.settings = Settings()
             self._settings_problem = str(error)
         app_language.apply(self.settings.language)
-        # Set by main.py on Windows, the only place with a hotkey.
+        # Set by main.py on Windows, the only place with hotkeys.
         self.windows_events = None
         self._clipboard = SecretClipboard(self.settings.clear_clipboard_seconds, self)
         self.updater = Updater(self)
@@ -44,6 +44,7 @@ class MainWindow(QStackedWidget):
         self.unlock_page.unlocked.connect(self._show_vault)
         self.addWidget(self.unlock_page)
 
+        self._adding_after_unlock = False
         self._last_activity = 0.0
         self._unlocked_at = 0.0
         self._idle_check = QTimer(self, interval=IDLE_CHECK_SECONDS * 1000)
@@ -66,6 +67,7 @@ class MainWindow(QStackedWidget):
         self._tray_menu.addAction(tr("Quit"), QApplication.quit)
 
     def lock(self):
+        self._adding_after_unlock = False
         self._idle_check.stop()
         if self.vault_page is not None:
             # done() skips the "discard changes?" question, which nobody may be there to answer.
@@ -95,17 +97,17 @@ class MainWindow(QStackedWidget):
             self._settings_store.save(settings)
 
         if settings.hotkey_letter != self.settings.hotkey_letter:
-            self.windows_events.replace_hotkey(settings.hotkey_letter, save)
+            self.windows_events.replace_hotkeys(settings.hotkey_letter, save)
         else:
             save()
-            if self._hotkey_is_missing():
-                self.windows_events.register_hotkey(settings.hotkey_letter)
+            if self._missing_shortcuts():
+                self.windows_events.register_missing_hotkeys(settings.hotkey_letter)
         self.settings = settings
         self._settings_problem = ""
         self._clipboard.set_clear_after(settings.clear_clipboard_seconds)
 
-    def _hotkey_is_missing(self) -> bool:
-        return self.windows_events is not None and not self.windows_events.hotkey_registered
+    def _missing_shortcuts(self) -> list:
+        return self.windows_events.missing_shortcuts if self.windows_events is not None else []
 
     def bring_to_front(self):
         self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
@@ -121,6 +123,19 @@ class MainWindow(QStackedWidget):
             self.vault_page.search.setFocus()
             self.vault_page.search.selectAll()
 
+    def add_login(self):
+        """Opens a new login from anywhere, after asking for the master password if needed."""
+        if self.vault_page is not None:
+            self.lock_if_due()
+        self.bring_to_front()
+        # An open dialog may hold something half typed.
+        if QApplication.activeModalWidget() is not None:
+            return
+        if self.vault_page is None:
+            self._adding_after_unlock = True
+        else:
+            self.vault_page.add_login()
+
     def toggle(self):
         if self.isActiveWindow():
             self.hide()
@@ -134,6 +149,7 @@ class MainWindow(QStackedWidget):
             super().keyPressEvent(event)
 
     def hideEvent(self, event):
+        self._adding_after_unlock = False
         self.unlock_page.clear_passwords()
         super().hideEvent(event)
 
@@ -157,9 +173,9 @@ class MainWindow(QStackedWidget):
             if self.settings.language != previous_language:
                 self._change_language()
             message = tr("Settings saved.")
-            if self._hotkey_is_missing():
+            if self._missing_shortcuts():
                 message += " " + tr("{shortcut} is still used by another program.",
-                                    shortcut=HOTKEY_PREFIX + self.settings.hotkey_letter)
+                                    shortcut=self._missing_shortcuts()[0])
             self.vault_page.message.setText(message)
 
     # The unlock page needs nothing here: it sets its text whenever the vault locks.
@@ -175,6 +191,9 @@ class MainWindow(QStackedWidget):
         self._show_vault_page(vault)
         self._last_activity = self._unlocked_at = time.monotonic()
         self._idle_check.start()
+        if self._adding_after_unlock:
+            self._adding_after_unlock = False
+            self.vault_page.add_login()
 
     def _show_vault_page(self, vault: Vault):
         self.vault_page = VaultPage(vault, self._clipboard)

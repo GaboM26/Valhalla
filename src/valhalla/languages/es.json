@@ -63,7 +63,7 @@
     "Always ask for the password after": "Pedir siempre la contraseña tras",
     "Clear copied values after": "Borrar lo copiado tras",
     "Shortcut": "Atajo",
-    "If your keyboard has AltGr, the shortcut also replaces AltGr with that letter.": "Si tu teclado tiene AltGr, el atajo también sustituye a la combinación AltGr + esa letra.",
+    "If your keyboard has AltGr, the shortcut also replaces AltGr with that letter, with or without Shift.": "Si tu teclado tiene AltGr, el atajo también sustituye a la combinación AltGr + esa letra, con o sin Mayús.",
     "{lowest} to {highest}": "De {lowest} a {highest}",
     "Master password": "Contraseña maestra",
     "Repeat master password": "Repite la contraseña maestra",
@@ -103,6 +103,19 @@
     "Open": "Abrir",
     "Quit": "Salir",
     "Settings saved.": "Ajustes guardados.",
-    "{shortcut} is still used by another program.": "Otro programa sigue usando {shortcut}."
+    "{shortcut} is still used by another program.": "Otro programa sigue usando {shortcut}.",
+    "The file could not be read: {error}": "No se pudo leer el archivo: {error}",
+    "This is not a password file from Chrome, Edge or Firefox.": "Este no es un archivo de contraseñas de Chrome, Edge o Firefox.",
+    "Generate password": "Generar contraseña",
+    "Hold Shift too to add a login from anywhere.": "Mantén pulsada también la tecla Mayús para añadir un inicio de sesión desde cualquier lugar.",
+    "Import from browser…": "Importar del navegador…",
+    "Import from browser": "Importar del navegador",
+    "Exported passwords": "Contraseñas exportadas",
+    "New logins to import: {new}. Already saved: {saved}. Skipped, because they have no password or can't be read: {skipped}. Import them?": "Inicios de sesión nuevos: {new}. Ya guardados: {saved}. Omitidos por no tener contraseña o no poder leerse: {skipped}. ¿Importar los nuevos?",
+    "Imported: {new}. Already saved: {saved}. Skipped: {skipped}.": "Importados: {new}. Ya guardados: {saved}. Omitidos: {skipped}.",
+    "Anyone who opens the exported file can read your passwords. Delete it now?": "Cualquiera que abra el archivo exportado puede leer tus contraseñas. ¿Eliminarlo ahora?",
+    "The exported file could not be deleted: {error}": "No se pudo eliminar el archivo exportado: {error}",
+    "Check the exported file for the skipped ones, then delete it. Anyone who opens it can read your passwords.": "Busca los omitidos en el archivo exportado y luego elimínalo. Cualquiera que lo abra puede leer tus contraseñas.",
+    "Replace the saved password? You may still need the old one to change it on the site.": "¿Reemplazar la contraseña guardada? Puede que aún necesites la antigua para cambiarla en el sitio."
   }
 }

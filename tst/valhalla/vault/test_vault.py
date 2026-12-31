@@ -206,6 +206,14 @@ class TestStore(VaultTestCase):
             self.vault.save(Entry(name="Big", contents=Login(password="x" * 100_000)))
         self.assertEqual(len(Vault.open(self.store, MASTER_PASSWORD).entries()), 1)
 
+    def test_saving_several_entries_saves_all_or_none(self):
+        with self.assertRaises(InvalidEntryError):
+            self.vault.save_all([LOGIN, Entry(name="Empty", contents=Login())])
+        self.assertEqual(Vault.open(self.store, MASTER_PASSWORD).entries(), [])
+        saved = self.vault.save_all([LOGIN, API])
+        self.assertEqual(self.vault.entries(), sorted(saved, key=lambda entry: entry.name.casefold()))
+        self.assertEqual(Vault.open(self.store, MASTER_PASSWORD).entries(), self.vault.entries())
+
     def test_windows_paths_become_uris_sqlite_accepts(self):
         self.assertEqual(_database_uri(PureWindowsPath(r"\\nas\share\my vault.db"), "rw"),
                          "file:////nas/share/my%20vault.db?mode=rw")

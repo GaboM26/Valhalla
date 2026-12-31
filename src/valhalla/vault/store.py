@@ -69,11 +69,11 @@ class VaultStore:
                 connection.execute(statement)
             self._write_header(connection, header)
 
-    def save_entry(self, vault_id: str, entry_id: str, sealed: bytes):
+    def save_entries(self, vault_id: str, entries: SealedEntries):
         with self._transaction() as connection:
             self._require_vault(connection, vault_id)
-            connection.execute("INSERT INTO entries (id, sealed) VALUES (?, ?) "
-                               "ON CONFLICT (id) DO UPDATE SET sealed = excluded.sealed", (entry_id, sealed))
+            connection.executemany("INSERT INTO entries (id, sealed) VALUES (?, ?) "
+                                   "ON CONFLICT (id) DO UPDATE SET sealed = excluded.sealed", list(entries.items()))
 
     def delete_entry(self, vault_id: str, entry_id: str):
         with self._transaction() as connection:

@@ -20,7 +20,7 @@ CI uses Python 3.10 and runs the tests on Windows and Linux. The `test_windows_*
 
 ## Architecture
 
-- `vault/` has no UI code. `crypto.py` does the encryption, `store.py` reads and writes SQLite and only ever sees ciphertext, and `vault.py` (`Vault`) combines them into an unlocked vault.
+- `vault/` has no UI code. `crypto.py` does the encryption, `browser_passwords.py` reads exported browser files, `store.py` reads and writes SQLite and only ever sees ciphertext, and `vault.py` (`Vault`) combines them into an unlocked vault.
 - `models/` holds the entry types, the settings and their limits, the vault header and the signed release description.
 - `app/` is the Qt interface. `MainWindow` switches between `UnlockPage` and `VaultPage`, and owns locking, the tray icon, the clipboard and the updater.
 - `language.py` translates text with `tr()`. It has no Qt, so every layer can use it. `app/app_language.py` picks the language and loads Qt's own translations.
@@ -34,7 +34,7 @@ CI uses Python 3.10 and runs the tests on Windows and Linux. The `test_windows_*
 
 **Updating.** The app downloads `update.json` from the latest GitHub release, checks its signature against `PUBLIC_KEY`, downloads the installer and checks its hash. It stays open until the installer creates the `ValhallaSetupStarted` mutex, which means the admin prompt was accepted.
 
-**Settings** are a plain file beside the vault (`app/settings_store.py`), because the hotkey is needed before unlocking. `MainWindow` owns the current `Settings`, and `save_settings` applies changes. An unreadable file means defaults and a message.
+**Settings** are a plain file beside the vault (`app/settings_store.py`), because the hotkeys are needed before unlocking. `MainWindow` owns the current `Settings`, and `save_settings` applies changes. An unreadable file means defaults and a message.
 
 ## Do not break
 
