@@ -9,10 +9,12 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
+    QPushButton,
     QSpinBox,
 )
 
@@ -27,11 +29,13 @@ from src.valhalla.models.settings import (
     PASSWORD_AGAIN_HOURS,
     Settings,
 )
+from src.valhalla.vault.browser_passwords import BrowserFileError
 from src.valhalla.vault.crypto import DamagedEntryError, VaultCryptoError
+from src.valhalla.vault.password_generator import generate_password
 from src.valhalla.vault.store import VaultStoreError
 from src.valhalla.vault.vault import Vault
 
-EXPECTED_ERRORS = (VaultCryptoError, VaultStoreError, InvalidEntryError, SettingsError)
+EXPECTED_ERRORS = (VaultCryptoError, VaultStoreError, InvalidEntryError, SettingsError, BrowserFileError)
 
 
 def password_input() -> QLineEdit:
@@ -86,7 +90,7 @@ class EntryDialog(FormDialog):
     def __init__(self, vault: Vault, entry: Entry, parent=None):
         super().__init__(entry.contents.label(), parent)
         self._vault = vault
-        self._entry = entry
+        self.entry = entry
         self.name = QLineEdit(entry.name)
         self.form.addRow(tr("Name"), self.name)
         self.inputs = {}
@@ -96,7 +100,13 @@ class EntryDialog(FormDialog):
             self.form.addRow(entry.contents.field_label(field), self.inputs[field])
         show_secrets = QCheckBox(tr("Show secrets"))
         show_secrets.toggled.connect(self._show_secrets)
-        self.form.addRow(show_secrets)
+        options = QHBoxLayout()
+        options.addWidget(show_secrets)
+        if "password" in self.inputs:
+            self.generate = QPushButton(tr("Generate password"), autoDefault=False)
+            self.generate.clicked.connect(self._generate_password)
+            options.addWidget(self.generate)
+        self.form.addRow(options)
         self.notes = QPlainTextEdit(entry.notes.get_secret_value())
         self.form.addRow(tr("Notes"), self.notes)
         self.add_footer()
@@ -107,17 +117,20 @@ class EntryDialog(FormDialog):
             super().reject()
 
     def save(self):
-        self._entry = self._vault.save(self._edited_entry())
+        self.entry = self._vault.save(self._edited_entry())
 
     def _edited_entry(self) -> Entry:
-        contents = type(self._entry.contents)(**{field: widget.text() for field, widget in self.inputs.items()})
-        return self._entry.model_copy(update={"name": self.name.text().strip(), "contents": contents,
+        contents = type(self.entry.contents)(**{field: widget.text() for field, widget in self.inputs.items()})
+        return self.entry.model_copy(update={"name": self.name.text().strip(), "contents": contents,
                                               "notes": SecretStr(self.notes.toPlainText())})
+
+    def _generate_password(self):
+        self.inputs["password"].setText(generate_password())
 
     def _show_secrets(self, visible: bool):
         mode = QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password
         for field, widget in self.inputs.items():
-            if self._entry.contents.is_secret(field):
+            if self.entry.contents.is_secret(field):
                 widget.setEchoMode(mode)
 
 
@@ -175,6 +188,7 @@ class SettingsDialog(FormDialog):
         if on_windows:
             self.form.addRow(self.lock_with_windows)
             self.form.addRow(tr("Shortcut"), self.hotkey)
+            self.form.addRow(QLabel(tr("Hold Shift too to add a login from anywhere."), wordWrap=True))
             self.form.addRow(QLabel(tr("If your keyboard has AltGr, the shortcut also replaces AltGr with that letter."),
                                     wordWrap=True))
         self.add_footer()

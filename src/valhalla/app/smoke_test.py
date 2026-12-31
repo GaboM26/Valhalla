@@ -17,7 +17,7 @@ THROWAWAY_PASSWORD = "smoke test password"
 def run(app) -> int:
     """Checks that a packaged build has every piece it needs. The exit code is the result.
 
-    Fails while another copy is running, because that copy owns the hotkey.
+    Fails while another copy is running, because that copy owns the hotkeys.
     """
     with tempfile.TemporaryDirectory() as folder:
         store = VaultStore(Path(folder) / "vault.db")
@@ -30,5 +30,5 @@ def run(app) -> int:
         if sys.platform == "win32":
             from src.valhalla.app.windows_events import WindowsEvents
             events = WindowsEvents(app, int(window.winId()), window.settings.hotkey_letter)
-            works = works and events.hotkey_registered and events.watches_session
+            works = works and not events.missing_shortcuts and events.watches_session
     return 0 if works else 1

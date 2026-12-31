@@ -12,7 +12,7 @@ class SettingsError(Exception):
 
 
 class SettingsStore:
-    """Keeps settings in a plain file beside the vault, because the hotkey is needed before unlocking."""
+    """Keeps settings in a plain file beside the vault, because the hotkeys are needed before unlocking."""
 
     def __init__(self, vault_path: Path):
         self.path = vault_path.with_name(vault_path.name + ".settings.json")

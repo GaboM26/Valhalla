@@ -27,6 +27,7 @@ from src.valhalla import language
 from src.valhalla.app import app_language, main
 from src.valhalla.app.dialogs import ChangeMasterPasswordDialog, EntryDialog, SettingsDialog
 from src.valhalla.app.settings_store import SettingsError, SettingsStore
+from src.valhalla.app.pages import VaultPage
 from src.valhalla.app.single_instance import SingleInstance
 from src.valhalla.app.window import MainWindow
 from src.valhalla.models.entry import ApiCredential, Entry, Login, SecretKey
@@ -217,6 +218,14 @@ class TestDialogs(WindowTestCase):
         reopened = Vault.open(self.store, MASTER_PASSWORD).entries()[0]
         self.assertEqual(reopened.contents, SecretKey(key="signing-secret"))
 
+    def test_generating_a_password_fills_only_the_password(self):
+        dialog = EntryDialog(self.vault, Entry(contents=Login(username="gabo")))
+        dialog.generate.click()
+        self.assertEqual(len(dialog.inputs["password"].text()), 20)
+        self.assertEqual(dialog.inputs["password"].echoMode(), QLineEdit.EchoMode.Password)
+        self.assertEqual(dialog.inputs["username"].text(), "gabo")
+        self.assertEqual(self.vault.entries(), [])
+
     def test_editing_notes_survives_reopening(self):
         dialog = EntryDialog(self.vault, self.vault.save(MAIL))
         dialog.notes.setPlainText("new-code")
@@ -342,17 +351,19 @@ class TestStayingInTheBackground(WindowTestCase):
 
 class FakeWindowsEvents(QObject):
     hotkey_pressed = Signal()
+    add_pressed = Signal()
     session_locked = Signal()
 
     def __init__(self, _app, _window_handle, _letter, parent=None):
         super().__init__(parent)
-        self.hotkey_registered, self.watches_session = True, True
+        self.missing_shortcuts, self.watches_session = [], True
         self.free_letters = "ABC"
 
-    def register_hotkey(self, letter):
-        self.hotkey_registered = letter in self.free_letters
+    def register_missing_hotkeys(self, letter):
+        if letter in self.free_letters:
+            self.missing_shortcuts = []
 
-    def replace_hotkey(self, letter, commit):
+    def replace_hotkeys(self, letter, commit):
         if letter not in self.free_letters:
             raise SettingsError("taken")
         commit()
@@ -509,12 +520,12 @@ class TestSettings(WindowTestCase):
     def test_saving_retries_a_hotkey_that_was_taken_at_startup(self):
         window = self.open_window_with(hotkey_letter="K")
         events = self.connect_windows(window)
-        events.hotkey_registered = False
+        events.missing_shortcuts = ["Ctrl+Alt+K"]
         self.save_unchanged_settings(window)
         self.assertIn("Ctrl+Alt+K is still used", window.vault_page.message.text())
         events.free_letters = "K"
         self.save_unchanged_settings(window)
-        self.assertTrue(events.hotkey_registered)
+        self.assertEqual(events.missing_shortcuts, [])
         self.assertEqual(window.vault_page.message.text(), "Settings saved.")
 
     def test_the_dialog_keeps_every_field(self):
@@ -539,6 +550,102 @@ class TestSettings(WindowTestCase):
         self.assertLess(timer.remainingTime(), 25_000)
         window.save_settings(Settings(clear_clipboard_seconds=300))
         self.assertLess(timer.remainingTime(), 25_000)
+
+
+class TestAddingFromAnywhere(WindowTestCase):
+
+    def fill_in(self, window, name):
+        def fill():
+            dialog = window.vault_page.findChild(EntryDialog)
+            dialog.name.setText(name)
+            dialog.inputs["password"].setText(f"{name}-secret")
+            dialog.accept()
+
+        QTimer.singleShot(50, fill)
+
+    def test_a_new_login_is_selected_so_enter_copies_it(self):
+        window = self.open_window(MAIL, BILLING)
+        window.vault_page.search.setText("bill")
+        window.hide()
+        self.fill_in(window, "Zoo")
+        window.add_login()
+        self.assertTrue(window.isVisible())
+        self.assertEqual(window.vault_page.list.count(), 3)
+        QTest.keyClick(window.vault_page.search, Qt.Key.Key_Return)
+        self.assertEqual(QApplication.clipboard().text(), "Zoo-secret")
+
+    def test_a_locked_vault_asks_for_the_password_first(self):
+        window = self.open_window(MAIL)
+        window.lock()
+        window.add_login()
+        self.assertIsNone(window.vault_page)
+        self.fill_in(window, "Zoo")
+        self.submit(window, MASTER_PASSWORD)
+        self.assertEqual(window.vault_page.list.count(), 2)
+
+    def test_hiding_the_locked_window_forgets_the_request(self):
+        window = self.open_window(MAIL)
+        window.lock()
+        window.add_login()
+        window.hide()
+        window.bring_to_front()
+        with patch.object(VaultPage, "add_login") as add_login:
+            self.submit(window, MASTER_PASSWORD)
+        self.assertIsNotNone(window.vault_page)
+        add_login.assert_not_called()
+
+    def test_an_open_dialog_is_kept(self):
+        window = self.open_window(MAIL)
+        dialogs = []
+
+        def press_again():
+            window.add_login()
+            dialogs.extend(window.vault_page.findChildren(EntryDialog))
+            dialogs[0].done(QDialog.DialogCode.Rejected)
+
+        QTimer.singleShot(50, press_again)
+        window.vault_page.edit_button.click()
+        self.assertEqual(len(dialogs), 1)
+
+    def test_an_overdue_lock_comes_first(self):
+        window = self.open_window(MAIL)
+        with self.at_seconds_from_now(AUTO_LOCK_SECONDS + 1):
+            window.add_login()
+        self.assertIsNone(window.vault_page)
+
+
+class TestImporting(WindowTestCase):
+
+    def import_file(self, window, content, *answers):
+        path = self.store.path.with_name("passwords.csv")
+        path.write_text(content, encoding="utf-8")
+        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")), \
+                patch("src.valhalla.app.pages.confirm", side_effect=answers) as confirm:
+            window.vault_page._import_from_browser()
+        self.assertEqual(confirm.call_count, len(answers))
+        return path
+
+    def test_imports_and_deletes_the_file_when_asked(self):
+        window = self.open_window(MAIL)
+        path = self.import_file(window, "name,url,username,password,note\nShop,https://shop.example,gabo,pw,\n",
+                                True, True)
+        self.assertEqual(window.vault_page.list.count(), 2)
+        self.assertEqual(window.vault_page.message.text(), "Imported: 1. Already saved: 0. Skipped: 0.")
+        self.assertFalse(path.exists())
+
+    def test_keeps_the_file_unless_told_to_delete_it(self):
+        window = self.open_window(MAIL)
+        content = "url,username,password\nhttps://shop.example,gabo,pw\n"
+        self.assertTrue(self.import_file(window, content, True, False).exists())
+        self.import_file(window, content, False)
+        self.assertEqual(window.vault_page.list.count(), 2)
+
+    def test_declining_or_a_wrong_file_changes_nothing(self):
+        window = self.open_window(MAIL)
+        self.assertTrue(self.import_file(window, "url,username,password\nhttps://a.example,a,pw\n", False).exists())
+        self.assertTrue(self.import_file(window, "something,else\n1,2\n").exists())
+        self.assertIn("not a password file", window.vault_page.message.text())
+        self.assertEqual(window.vault_page.list.count(), 1)
 
 
 class TestLanguage(WindowTestCase):

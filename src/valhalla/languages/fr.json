@@ -103,6 +103,17 @@
     "Open": "Ouvrir",
     "Quit": "Quitter",
     "Settings saved.": "Paramètres enregistrés.",
-    "{shortcut} is still used by another program.": "{shortcut} est toujours utilisé par un autre programme."
+    "{shortcut} is still used by another program.": "{shortcut} est toujours utilisé par un autre programme.",
+    "The file could not be read: {error}": "Le fichier n’a pas pu être lu : {error}",
+    "This is not a password file from Chrome, Edge or Firefox.": "Ce n’est pas un fichier de mots de passe de Chrome, Edge ou Firefox.",
+    "Generate password": "Générer un mot de passe",
+    "Hold Shift too to add a login from anywhere.": "Maintenez aussi Maj pour ajouter un identifiant depuis n’importe où.",
+    "Import from browser…": "Importer du navigateur…",
+    "Import from browser": "Importer du navigateur",
+    "Exported passwords": "Mots de passe exportés",
+    "New logins to import: {new}. Already saved: {saved}. Skipped, because they have no password or can't be read: {skipped}. Import them?": "Nouveaux identifiants : {new}. Déjà enregistrés : {saved}. Ignorés, car sans mot de passe ou illisibles : {skipped}. Importer les nouveaux ?",
+    "Imported: {new}. Already saved: {saved}. Skipped: {skipped}.": "Importés : {new}. Déjà enregistrés : {saved}. Ignorés : {skipped}.",
+    "Anyone who opens the exported file can read your passwords. Delete it now?": "Toute personne qui ouvre le fichier exporté peut lire vos mots de passe. Le supprimer maintenant ?",
+    "The exported file could not be deleted: {error}": "Le fichier exporté n’a pas pu être supprimé : {error}"
   }
 }

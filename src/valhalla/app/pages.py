@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import (
     QApplication,
@@ -25,6 +27,7 @@ from src.valhalla.app.dialogs import (
 )
 from src.valhalla.language import tr
 from src.valhalla.models.entry import ApiCredential, Entry, Login, SecretKey
+from src.valhalla.vault.browser_passwords import read_browser_passwords
 from src.valhalla.vault.store import VaultStore
 from src.valhalla.vault.vault import Vault
 
@@ -141,6 +144,7 @@ class VaultPage(QWidget):
                                lambda contents=contents: self._open_entry(Entry(contents=contents)))
         more_menu = QMenu(self)
         more_menu.addAction(tr("Change master password…"), self._change_master_password)
+        more_menu.addAction(tr("Import from browser…"), self._import_from_browser)
         more_menu.addAction(tr("Back up…"), self._back_up)
         self.remove_damaged_action = more_menu.addAction(tr("Remove damaged entries…"), self._remove_damaged)
         more_menu.addAction(tr("Settings…"), self.settings_requested.emit)
@@ -229,8 +233,21 @@ class VaultPage(QWidget):
                 self.copy_buttons.addWidget(button)
 
     def _open_entry(self, entry: Entry):
-        if run_dialog(EntryDialog(self.vault, entry, self)):
+        dialog = EntryDialog(self.vault, entry, self)
+        if run_dialog(dialog):
+            if entry.created_at is None:
+                self.search.clear()
             self.refresh()
+            self._select(dialog.entry.id)
+            self.search.setFocus()
+
+    def _select(self, entry_id: str):
+        for row in range(self.list.count()):
+            if self.list.item(row).data(Qt.ItemDataRole.UserRole).id == entry_id:
+                self.list.setCurrentRow(row)
+
+    def add_login(self):
+        self._open_entry(Entry(contents=Login()))
 
     def _edit(self):
         self._open_entry(self.selected_entry())
@@ -250,6 +267,32 @@ class VaultPage(QWidget):
     def _change_master_password(self):
         if run_dialog(ChangeMasterPasswordDialog(self.vault, self)):
             self.message.setText(tr("Master password changed."))
+
+    def _import_from_browser(self):
+        path, _ = QFileDialog.getOpenFileName(self, tr("Import from browser"), "",
+                                              tr("Exported passwords") + " (*.csv)")
+        # The vault can lock while the file dialog is open.
+        if not path or not isValid(self):
+            return
+        try:
+            found = read_browser_passwords(Path(path), self.vault.entries())
+            counts = {"new": len(found.new), "saved": found.already_saved, "skipped": found.skipped}
+            if found.new:
+                if not confirm(tr("New logins to import: {new}. Already saved: {saved}. "
+                                  "Skipped, because they have no password or can't be read: {skipped}. "
+                                  "Import them?", **counts), self):
+                    return
+                self.vault.save_all(found.new)
+        except EXPECTED_ERRORS as error:
+            self.message.setText(str(error))
+            return
+        self.refresh()
+        self.message.setText(tr("Imported: {new}. Already saved: {saved}. Skipped: {skipped}.", **counts))
+        if confirm(tr("Anyone who opens the exported file can read your passwords. Delete it now?"), self):
+            try:
+                Path(path).unlink()
+            except OSError as error:
+                self.message.setText(tr("The exported file could not be deleted: {error}", error=error))
 
     def _back_up(self):
         destination, _ = QFileDialog.getSaveFileName(self, tr("Back up vault"), "valhalla-backup.db",
