@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Valhalla is a Windows tray app (Python, PySide6) that keeps passwords and API credentials in an encrypted SQLite file. The README covers usage, security properties, packaging and releasing. The repository is public.
+Valhalla is a Windows tray app (Python, PySide6) that keeps passwords, API credentials and secret keys in an encrypted SQLite file. The README covers usage, security properties, packaging and releasing. The repository is public.
 
 ## Commands
 

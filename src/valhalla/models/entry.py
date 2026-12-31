@@ -60,11 +60,19 @@ class ApiCredential(_Contents):
     url: str = Field("", title="URL")
 
 
+class SecretKey(_Contents):
+    label = "Secret key"
+    credentials = ("key",)
+
+    kind: Literal["key"] = "key"
+    key: Secret = Field(SecretStr(""), title="Key")
+
+
 class Entry(_Model):
     version: Literal[1] = 1
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     name: str = ""
-    contents: Annotated[Union[Login, ApiCredential], Field(discriminator="kind", repr=False)]
+    contents: Annotated[Union[Login, ApiCredential, SecretKey], Field(discriminator="kind", repr=False)]
     notes: Secret = SecretStr("")
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None

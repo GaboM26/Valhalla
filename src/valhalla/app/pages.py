@@ -23,7 +23,7 @@ from src.valhalla.app.dialogs import (
     password_input,
     run_dialog,
 )
-from src.valhalla.models.entry import ApiCredential, Entry, Login
+from src.valhalla.models.entry import ApiCredential, Entry, Login, SecretKey
 from src.valhalla.vault.store import VaultStore
 from src.valhalla.vault.vault import Vault
 
@@ -135,7 +135,7 @@ class VaultPage(QWidget):
 
     def _build_actions(self) -> QHBoxLayout:
         add_menu = QMenu(self)
-        for contents in (Login(), ApiCredential()):
+        for contents in (Login(), ApiCredential(), SecretKey()):
             add_menu.addAction(contents.label,
                                lambda contents=contents: self._open_entry(Entry(contents=contents)))
         more_menu = QMenu(self)

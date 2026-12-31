@@ -7,7 +7,7 @@ from contextlib import closing
 from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
-from src.valhalla.models.entry import ApiCredential, Entry, InvalidEntryError, Login
+from src.valhalla.models.entry import ApiCredential, Entry, InvalidEntryError, Login, SecretKey
 from src.valhalla.vault.crypto import DamagedEntryError, UnlockError, WeakMasterPasswordError
 from src.valhalla.vault.store import VaultChangedError, VaultStore, VaultStoreError, _database_uri
 from src.valhalla.vault.vault import Vault
@@ -243,6 +243,7 @@ class TestEntry(unittest.TestCase):
             Entry(name=" ", contents=Login(password="x")),
             Entry(name="Mail", contents=Login(username="gabo")),
             Entry(name="Billing", contents=ApiCredential(url="https://example.com")),
+            Entry(name="Signing", contents=SecretKey()),
         ):
             with self.subTest(entry), self.assertRaises(InvalidEntryError):
                 entry.require_complete()
@@ -253,6 +254,7 @@ class TestEntry(unittest.TestCase):
             "contents": {"kind": "login", "username": "gabo", "password": "14-characters!", "url": ""},
             "created_at": None, "updated_at": None,
         })
+        self.assertEqual(json.loads(Entry(contents=SecretKey(key="k")).to_bytes())["contents"], {"kind": "key", "key": "k"})
 
     def test_refuses_data_of_the_wrong_shape_without_leaking_it(self):
         stored = json.loads(API.to_bytes())
@@ -268,7 +270,7 @@ class TestEntry(unittest.TestCase):
             self.assertIsNone(raised.exception.__context__)
 
     def test_every_field_has_a_label(self):
-        for contents in (Login, ApiCredential):
+        for contents in (Login, ApiCredential, SecretKey):
             for name in contents.field_names():
                 with self.subTest(contents=contents.label, field=name):
                     self.assertTrue(contents.field_label(name))

@@ -17,7 +17,7 @@ from src.valhalla.app.dialogs import ChangeMasterPasswordDialog, EntryDialog, Se
 from src.valhalla.app.settings_store import SettingsError, SettingsStore
 from src.valhalla.app.single_instance import SingleInstance
 from src.valhalla.app.window import MainWindow
-from src.valhalla.models.entry import ApiCredential, Entry, Login
+from src.valhalla.models.entry import ApiCredential, Entry, Login, SecretKey
 from src.valhalla.models.settings import Settings
 from src.valhalla.vault.store import VaultStore, VaultStoreError
 from src.valhalla.vault.vault import Vault
@@ -186,6 +186,16 @@ class TestDialogs(WindowTestCase):
         dialog.inputs["api_key"].setText("key")
         dialog.accept()
         self.assertEqual(self.vault.entries()[0].contents, ApiCredential(api_key="key"))
+
+    def test_adding_a_secret_key(self):
+        dialog = EntryDialog(self.vault, Entry(contents=SecretKey()))
+        self.assertEqual(list(dialog.inputs), ["key"])
+        self.assertEqual(dialog.inputs["key"].echoMode(), QLineEdit.EchoMode.Password)
+        dialog.name.setText("Signing")
+        dialog.inputs["key"].setText("signing-secret")
+        dialog.accept()
+        reopened = Vault.open(self.store, MASTER_PASSWORD).entries()[0]
+        self.assertEqual(reopened.contents, SecretKey(key="signing-secret"))
 
     def test_editing_notes_survives_reopening(self):
         dialog = EntryDialog(self.vault, self.vault.save(MAIL))

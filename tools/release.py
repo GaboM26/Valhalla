@@ -27,7 +27,7 @@ def gh(*arguments) -> str:
 
 def new_key():
     key = Ed25519PrivateKey.generate()
-    print("Private key. Save it in Valhalla and never share it:")
+    print("Private key. Save it in Valhalla as a secret key and never share it:")
     print("  " + base64.b64encode(key.private_bytes_raw()).decode("ascii"))
     print("Public key. It goes in src/valhalla/updates/signing.py and is safe to share:")
     print("  " + signing.public_key_of(key))
