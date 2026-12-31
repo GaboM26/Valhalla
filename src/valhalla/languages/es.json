@@ -63,7 +63,7 @@
     "Always ask for the password after": "Pedir siempre la contraseña tras",
     "Clear copied values after": "Borrar lo copiado tras",
     "Shortcut": "Atajo",
-    "If your keyboard has AltGr, the shortcut also replaces AltGr with that letter.": "Si tu teclado tiene AltGr, el atajo también sustituye a AltGr con esa letra.",
+    "If your keyboard has AltGr, the shortcut also replaces AltGr with that letter.": "Si tu teclado tiene AltGr, el atajo también sustituye a la combinación AltGr + esa letra.",
     "{lowest} to {highest}": "De {lowest} a {highest}",
     "Master password": "Contraseña maestra",
     "Repeat master password": "Repite la contraseña maestra",

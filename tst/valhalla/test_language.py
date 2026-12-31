@@ -48,6 +48,14 @@ class TestLanguageFiles(unittest.TestCase):
                     self.assertTrue(translation.strip())
                     self.assertEqual(placeholders(translation), placeholders(text))
 
+    def test_messages_name_menus_as_the_menus_do(self):
+        for path in language.FOLDER.glob("*.json"):
+            translations = json.loads(path.read_text(encoding="utf-8"))["strings"]
+            for item in ("Settings", "Remove damaged entries"):
+                message = next(text for text in translations if f"More > {item}" in text)
+                with self.subTest(path.name, item=item):
+                    self.assertIn(f"{translations['More']} > {translations[item + '…'].rstrip('…')}", translations[message])
+
 
 class TestTranslating(unittest.TestCase):
 
