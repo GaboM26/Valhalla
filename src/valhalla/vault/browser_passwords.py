@@ -54,7 +54,8 @@ def read_browser_passwords(path: Path, existing: Iterable[Entry]) -> BrowserPass
         note = row.get("note", "").replace("\r\n", "\n")
         saved_notes = known_notes.setdefault(_identity(contents), [])
         # A note that isn't saved yet makes the login new, because the file may be deleted afterwards.
-        if any(note in saved for saved in saved_notes):
+        # Whole lines are compared, or a short code could seem saved inside a longer one.
+        if any(not note or f"\n{note}\n" in f"\n{saved}\n" for saved in saved_notes):
             already_saved += 1
             continue
         saved_notes.append(note)

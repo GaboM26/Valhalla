@@ -57,6 +57,14 @@ class TestBrowserPasswords(unittest.TestCase):
         self.assertEqual([entry.notes.get_secret_value() for entry in found.new], ["recovery\ncode"])
         self.assertEqual(self.read(content, found.new).already_saved, 1)
 
+    def test_only_whole_lines_of_a_note_count_as_saved(self):
+        login = Login(username="gabo", password="pw", url="https://shop.example")
+        existing = [Entry(name="Shop", contents=login, notes="id 912345\nPIN 77")]
+        for note, saved in (("1234", 0), ("PIN 77", 1), ("", 1)):
+            with self.subTest(note):
+                found = self.read(CHROME + f"Shop,https://shop.example,gabo,pw,{note}\r\n", existing)
+                self.assertEqual((len(found.new), found.already_saved), (1 - saved, saved))
+
     def test_leaves_out_firefox_sync_keys(self):
         found = self.read(CHROME + ",chrome://FirefoxAccounts,id,keys,\r\n")
         self.assertEqual(found, ([], 0, 0))
