@@ -435,14 +435,19 @@ class TestSettings(WindowTestCase):
         open_after_the_limit = []
 
         def keep_typing_past_the_limit():
-            name = window.vault_page.findChild(EntryDialog).name
+            dialog = window.vault_page.findChild(EntryDialog)
+            name = dialog.name
             with self.at_seconds_from_now(59 * 60):
                 QTest.keyClick(name, Qt.Key.Key_A)
             with self.at_seconds_from_now(3601):
                 QTest.keyClick(name, Qt.Key.Key_B)
             open_after_the_limit.append(window.vault_page is not None)
-            with self.at_seconds_from_now(3601 + 3600):
+            # The extra second is for Windows, where both readings can be the same and rounding falls just short.
+            with self.at_seconds_from_now(3601 + 3601):
                 window.lock_if_due()
+            # An open dialog would keep the test waiting instead of failing.
+            if window.vault_page is not None:
+                dialog.done(QDialog.DialogCode.Rejected)
 
         QTimer.singleShot(50, keep_typing_past_the_limit)
         window.vault_page.edit_button.click()
