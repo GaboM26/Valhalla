@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from src.valhalla import language
 from src.valhalla.app import app_language, main
-from src.valhalla.app.dialogs import ChangeMasterPasswordDialog, EntryDialog, SettingsDialog
+from src.valhalla.app.dialogs import ChangeMasterPasswordDialog, EntryDialog, SettingsDialog, confirm
 from src.valhalla.app.settings_store import SettingsError, SettingsStore
 from src.valhalla.app.pages import VaultPage
 from src.valhalla.app.single_instance import SingleInstance
@@ -683,6 +683,36 @@ class TestImporting(WindowTestCase):
         confirm.assert_not_called()
         self.assertEqual(len(Vault.open(self.store, MASTER_PASSWORD).entries()), 1)
         self.assertTrue(path.exists())
+
+    def test_locking_at_either_question_keeps_the_file(self):
+        window = self.open_window(MAIL)
+        for answers_before_locking, saved in (0, 1), (1, 2):
+            with self.subTest(answers_before_locking=answers_before_locking):
+                if window.vault_page is None:
+                    self.submit(window, MASTER_PASSWORD)
+                path = self.store.path.with_name("passwords.csv")
+                path.write_text("url,username,password\nhttps://a.example,a,pw\n", encoding="utf-8")
+                asked = []
+
+                def answer_or_lock(question, parent):
+                    asked.append(question)
+                    if len(asked) > answers_before_locking:
+                        QTimer.singleShot(50, window.lock)
+                        return confirm(question, parent)
+                    return True
+
+                with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")), \
+                        patch("src.valhalla.app.pages.confirm", side_effect=answer_or_lock):
+                    window.vault_page._import_from_browser()
+                self.assertEqual(len(asked), answers_before_locking + 1)
+                self.assertIsNone(window.vault_page)
+                self.assertTrue(path.exists())
+                self.assertEqual(len(Vault.open(self.store, MASTER_PASSWORD).entries()), saved)
+
+    def test_does_not_offer_to_delete_a_file_without_logins(self):
+        window = self.open_window(MAIL)
+        self.assertTrue(self.import_file(window, "url,username,password\n").exists())
+        self.assertIn("Imported: 0", window.vault_page.message.text())
 
     def test_declining_or_a_wrong_file_changes_nothing(self):
         window = self.open_window(MAIL)

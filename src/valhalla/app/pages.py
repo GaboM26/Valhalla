@@ -294,7 +294,8 @@ class VaultPage(QWidget):
                 "Check the exported file for the skipped ones, then delete it. "
                 "Anyone who opens it can read your passwords."))
             return
-        if confirm(tr("Anyone who opens the exported file can read your passwords. Delete it now?"), self):
+        if (found.new or found.already_saved) and confirm(
+                tr("Anyone who opens the exported file can read your passwords. Delete it now?"), self):
             try:
                 Path(path).unlink()
             except OSError as error:
