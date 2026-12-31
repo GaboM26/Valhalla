@@ -125,6 +125,10 @@ class EntryDialog(FormDialog):
                                               "notes": SecretStr(self.notes.toPlainText())})
 
     def _generate_password(self):
+        saved = self.entry.contents.reveal("password")
+        if saved and self.inputs["password"].text() == saved and not confirm(
+                tr("Replace the saved password? You may still need the old one to change it on the site."), self):
+            return
         self.inputs["password"].setText(generate_password())
 
     def _show_secrets(self, visible: bool):
@@ -189,7 +193,8 @@ class SettingsDialog(FormDialog):
             self.form.addRow(self.lock_with_windows)
             self.form.addRow(tr("Shortcut"), self.hotkey)
             self.form.addRow(QLabel(tr("Hold Shift too to add a login from anywhere."), wordWrap=True))
-            self.form.addRow(QLabel(tr("If your keyboard has AltGr, the shortcut also replaces AltGr with that letter."),
+            self.form.addRow(QLabel(tr("If your keyboard has AltGr, the shortcut also replaces AltGr with that letter, "
+                                       "with or without Shift."),
                                     wordWrap=True))
         self.add_footer()
 

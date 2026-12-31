@@ -42,7 +42,7 @@ A new login can get a generated password. After you save it, press Enter to copy
 ## Import from a browser
 Export your passwords from Chrome, Edge or Firefox to a file, then choose **More > Import from browser**. Logins you
 already have are left out, so importing twice is harmless. The exported file is not encrypted: anyone who opens it can
-read your passwords. Valhalla offers to delete it afterwards, but can't remove copies that a backup or cloud folder made.
+read your passwords. Valhalla offers to delete it if it could read every login, but can't remove copies that a backup or cloud folder made.
 
 ## Back up
 Your entries are only in `%LOCALAPPDATA%\Valhalla\vault.db`. Use **More > Back up** and keep the copy

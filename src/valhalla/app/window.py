@@ -67,6 +67,7 @@ class MainWindow(QStackedWidget):
         self._tray_menu.addAction(tr("Quit"), QApplication.quit)
 
     def lock(self):
+        self._adding_after_unlock = False
         self._idle_check.stop()
         if self.vault_page is not None:
             # done() skips the "discard changes?" question, which nobody may be there to answer.

@@ -63,7 +63,7 @@
     "Always ask for the password after": "Toujours demander le mot de passe après",
     "Clear copied values after": "Effacer les valeurs copiées après",
     "Shortcut": "Raccourci",
-    "If your keyboard has AltGr, the shortcut also replaces AltGr with that letter.": "Si votre clavier a une touche AltGr, le raccourci remplace aussi la combinaison AltGr + cette lettre.",
+    "If your keyboard has AltGr, the shortcut also replaces AltGr with that letter, with or without Shift.": "Si votre clavier a une touche AltGr, le raccourci remplace aussi la combinaison AltGr + cette lettre, avec ou sans Maj.",
     "{lowest} to {highest}": "De {lowest} à {highest}",
     "Master password": "Mot de passe maître",
     "Repeat master password": "Répétez le mot de passe maître",
@@ -107,13 +107,15 @@
     "The file could not be read: {error}": "Le fichier n’a pas pu être lu : {error}",
     "This is not a password file from Chrome, Edge or Firefox.": "Ce n’est pas un fichier de mots de passe de Chrome, Edge ou Firefox.",
     "Generate password": "Générer un mot de passe",
-    "Hold Shift too to add a login from anywhere.": "Maintenez aussi Maj pour ajouter un identifiant depuis n’importe où.",
-    "Import from browser…": "Importer du navigateur…",
-    "Import from browser": "Importer du navigateur",
+    "Hold Shift too to add a login from anywhere.": "Maintenez aussi la touche Maj enfoncée pour ajouter un identifiant depuis n’importe où.",
+    "Import from browser…": "Importer depuis un navigateur…",
+    "Import from browser": "Importer depuis un navigateur",
     "Exported passwords": "Mots de passe exportés",
     "New logins to import: {new}. Already saved: {saved}. Skipped, because they have no password or can't be read: {skipped}. Import them?": "Nouveaux identifiants : {new}. Déjà enregistrés : {saved}. Ignorés, car sans mot de passe ou illisibles : {skipped}. Importer les nouveaux ?",
     "Imported: {new}. Already saved: {saved}. Skipped: {skipped}.": "Importés : {new}. Déjà enregistrés : {saved}. Ignorés : {skipped}.",
     "Anyone who opens the exported file can read your passwords. Delete it now?": "Toute personne qui ouvre le fichier exporté peut lire vos mots de passe. Le supprimer maintenant ?",
-    "The exported file could not be deleted: {error}": "Le fichier exporté n’a pas pu être supprimé : {error}"
+    "The exported file could not be deleted: {error}": "Le fichier exporté n’a pas pu être supprimé : {error}",
+    "Check the exported file for the skipped ones, then delete it. Anyone who opens it can read your passwords.": "Cherchez les identifiants ignorés dans le fichier exporté, puis supprimez-le. Toute personne qui l’ouvre peut lire vos mots de passe.",
+    "Replace the saved password? You may still need the old one to change it on the site.": "Remplacer le mot de passe enregistré ? L’ancien peut encore être nécessaire pour le changer sur le site."
   }
 }

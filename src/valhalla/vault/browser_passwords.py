@@ -2,12 +2,14 @@
 import csv
 import io
 from pathlib import Path
-from typing import Iterable, List, NamedTuple
+from typing import Dict, Iterable, List, NamedTuple
 from urllib.parse import urlsplit
 
 from src.valhalla.language import tr
 from src.valhalla.models.entry import Entry, Login
 
+# Firefox keeps its own sync keys among the logins.
+BROWSER_INTERNAL = "chrome://"
 REQUIRED_COLUMNS = {"url", "username", "password"}
 
 
@@ -35,20 +37,29 @@ def read_browser_passwords(path: Path, existing: Iterable[Entry]) -> BrowserPass
     if rows is None:
         raise BrowserFileError(tr("This is not a password file from Chrome, Edge or Firefox."))
 
-    known = {_identity(entry.contents) for entry in existing if isinstance(entry.contents, Login)}
+    known_notes: Dict[tuple, List[str]] = {}
+    for entry in existing:
+        if isinstance(entry.contents, Login):
+            known_notes.setdefault(_identity(entry.contents), []).append(entry.notes.get_secret_value())
     new, already_saved, skipped = [], 0, 0
     for row in rows:
         # The reader marks missing and extra values with None.
         if None in row or None in row.values() or not row["password"]:
             skipped += 1
             continue
+        if row["url"].startswith(BROWSER_INTERNAL):
+            continue
         contents = Login(username=row["username"], password=row["password"], url=row["url"])
-        if _identity(contents) in known:
+        # Editing notes in Valhalla changes the line breaks to this too.
+        note = row.get("note", "").replace("\r\n", "\n")
+        saved_notes = known_notes.setdefault(_identity(contents), [])
+        # A note that isn't saved yet makes the login new, because the file may be deleted afterwards.
+        if any(note in saved for saved in saved_notes):
             already_saved += 1
             continue
-        known.add(_identity(contents))
+        saved_notes.append(note)
         name = row.get("name", "").strip() or _site(row["url"]) or row["username"].strip() or Login.label()
-        new.append(Entry(name=name, contents=contents, notes=row.get("note", "")))
+        new.append(Entry(name=name, contents=contents, notes=note))
     return BrowserPasswords(new, already_saved, skipped)
 
 

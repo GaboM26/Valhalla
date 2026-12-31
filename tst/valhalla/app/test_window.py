@@ -226,6 +226,16 @@ class TestDialogs(WindowTestCase):
         self.assertEqual(dialog.inputs["username"].text(), "gabo")
         self.assertEqual(self.vault.entries(), [])
 
+    def test_replacing_a_saved_password_asks_first(self):
+        dialog = EntryDialog(self.vault, self.vault.save(MAIL))
+        with patch("src.valhalla.app.dialogs.confirm", side_effect=[False, True]) as confirm:
+            dialog.generate.click()
+            self.assertEqual(dialog.inputs["password"].text(), "mail-secret")
+            dialog.generate.click()
+            self.assertNotEqual(dialog.inputs["password"].text(), "mail-secret")
+            dialog.generate.click()
+        self.assertEqual(confirm.call_count, 2)
+
     def test_editing_notes_survives_reopening(self):
         dialog = EntryDialog(self.vault, self.vault.save(MAIL))
         dialog.notes.setPlainText("new-code")
@@ -594,6 +604,15 @@ class TestAddingFromAnywhere(WindowTestCase):
         self.assertIsNotNone(window.vault_page)
         add_login.assert_not_called()
 
+    def test_locking_forgets_the_request(self):
+        window = self.open_window(MAIL)
+        window.lock()
+        window.add_login()
+        window.on_windows_locked()
+        with patch.object(VaultPage, "add_login") as add_login:
+            self.submit(window, MASTER_PASSWORD)
+        add_login.assert_not_called()
+
     def test_an_open_dialog_is_kept(self):
         window = self.open_window(MAIL)
         dialogs = []
@@ -609,8 +628,9 @@ class TestAddingFromAnywhere(WindowTestCase):
 
     def test_an_overdue_lock_comes_first(self):
         window = self.open_window(MAIL)
-        with self.at_seconds_from_now(AUTO_LOCK_SECONDS + 1):
+        with self.at_seconds_from_now(AUTO_LOCK_SECONDS + 1), patch.object(VaultPage, "add_login") as add_login:
             window.add_login()
+        add_login.assert_not_called()
         self.assertIsNone(window.vault_page)
 
 
@@ -639,6 +659,30 @@ class TestImporting(WindowTestCase):
         self.assertTrue(self.import_file(window, content, True, False).exists())
         self.import_file(window, content, False)
         self.assertEqual(window.vault_page.list.count(), 2)
+
+    def test_does_not_offer_to_delete_a_file_with_skipped_rows(self):
+        window = self.open_window(MAIL)
+        path = self.import_file(window, "url,username,password\nhttps://a.example,a,\nhttps://b.example,b,pw\n", True)
+        self.assertTrue(path.exists())
+        self.assertIn("Skipped: 1", window.vault_page.message.text())
+        self.assertIn("then delete it", window.vault_page.message.text())
+
+    def test_locking_while_choosing_a_file_imports_nothing(self):
+        window = self.open_window(MAIL)
+        path = self.store.path.with_name("passwords.csv")
+        path.write_text("url,username,password\nhttps://a.example,a,pw\n", encoding="utf-8")
+
+        def lock_meanwhile(*_):
+            window.lock()
+            QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            return str(path), ""
+
+        with patch.object(QFileDialog, "getOpenFileName", side_effect=lock_meanwhile), \
+                patch("src.valhalla.app.pages.confirm", return_value=True) as confirm:
+            window.vault_page._import_from_browser()
+        confirm.assert_not_called()
+        self.assertEqual(len(Vault.open(self.store, MASTER_PASSWORD).entries()), 1)
+        self.assertTrue(path.exists())
 
     def test_declining_or_a_wrong_file_changes_nothing(self):
         window = self.open_window(MAIL)

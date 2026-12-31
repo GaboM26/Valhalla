@@ -39,7 +39,7 @@ class TestBrowserPasswords(unittest.TestCase):
             entry.require_complete()
 
     def test_accepts_a_byte_order_mark(self):
-        self.assertEqual(len(self.read(b"\xef\xbb\xbf" + (CHROME + "A,https://a.example,a,pw,\r\n").encode()).new), 1)
+        self.assertEqual(len(self.read(b"\xef\xbb\xbfurl,username,password\r\nhttps://a.example,a,pw\r\n").new), 1)
 
     def test_leaves_out_what_is_already_saved_or_repeated(self):
         row = "Shop,https://shop.example,gabo,pw,\r\n"
@@ -49,6 +49,17 @@ class TestBrowserPasswords(unittest.TestCase):
         self.assertEqual((found.new, found.already_saved), ([], 1))
         found = self.read(CHROME + row + row + row.replace("pw", "changed"))
         self.assertEqual((len(found.new), found.already_saved), (2, 1))
+
+    def test_a_note_that_is_not_saved_yet_is_never_left_out(self):
+        content = CHROME + 'Shop,https://shop.example,gabo,pw,"recovery\r\ncode"\r\n'
+        login = Login(username="gabo", password="pw", url="https://shop.example")
+        found = self.read(content, [Entry(name="Shop", contents=login, notes="something else")])
+        self.assertEqual([entry.notes.get_secret_value() for entry in found.new], ["recovery\ncode"])
+        self.assertEqual(self.read(content, found.new).already_saved, 1)
+
+    def test_leaves_out_firefox_sync_keys(self):
+        found = self.read(CHROME + ",chrome://FirefoxAccounts,id,keys,\r\n")
+        self.assertEqual(found, ([], 0, 0))
 
     def test_skips_rows_it_cannot_use(self):
         found = self.read(CHROME + "No password,https://a.example,a,,\r\nShort,https://a.example\r\n"

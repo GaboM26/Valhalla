@@ -288,6 +288,12 @@ class VaultPage(QWidget):
             return
         self.refresh()
         self.message.setText(tr("Imported: {new}. Already saved: {saved}. Skipped: {skipped}.", **counts))
+        # The file is the only place that still has the skipped ones.
+        if found.skipped:
+            self.message.setText(self.message.text() + "\n" + tr(
+                "Check the exported file for the skipped ones, then delete it. "
+                "Anyone who opens it can read your passwords."))
+            return
         if confirm(tr("Anyone who opens the exported file can read your passwords. Delete it now?"), self):
             try:
                 Path(path).unlink()
